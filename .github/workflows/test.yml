@@ -65,7 +65,7 @@ jobs:
 
       - name: Install dev tools
         run: |
-          pip install ruff black
+          pip install ruff==0.15.12 black==26.3.1
 
       - name: ruff (lint)
         run: ruff check app/ tests/ --output-format=github
