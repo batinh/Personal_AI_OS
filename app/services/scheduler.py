@@ -514,7 +514,7 @@ def task_nutrition_alert():
                 )
                 return
 
-            distance_km = plan_row.get("target_distance_km")
+            distance_km = plan_row["target_distance_km"]
 
             # Only alert for LongRun > 15km
             if distance_km is None or distance_km <= 15:

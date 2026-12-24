@@ -11,6 +11,8 @@ Covers scheduled task functions:
 """
 
 import unittest
+
+import pytest
 from unittest.mock import patch, MagicMock
 
 
@@ -358,6 +360,39 @@ class TestSetupJobs(unittest.TestCase):
         mock_sched = self._run_setup(cfg)
         # 15 core (added poll_new_runs)
         self.assertEqual(mock_sched.add_job.call_count, 15)
+
+
+# ==========================================
+# task_nutrition_alert
+# ==========================================
+
+
+@pytest.mark.parametrize("distance_km, alerts", [(18, 1), (15, 0), (None, 0)])
+def test_nutrition_alert_reads_plan_from_database(
+    tmp_path, monkeypatch, distance_km, alerts
+):
+    """ISS-030: the plan row is a sqlite3.Row, which has no .get()."""
+    from datetime import date, timedelta
+    from app.core import database
+    from app.services import scheduler
+
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "nutrition.db"))
+    monkeypatch.setattr(scheduler, "get_primary_user_id", lambda: "999")
+    database.init_db()
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    with database.get_db() as db:
+        db.execute(
+            "INSERT INTO training_plans(user_id,date,workout_title,target_distance_km) VALUES (?,?,?,?)",
+            ("999", tomorrow, "Long run", distance_km),
+        )
+    with patch.object(scheduler, "send_telegram_msg") as send, patch.object(
+        scheduler.logger, "error"
+    ) as error:
+        scheduler.task_nutrition_alert()
+    error.assert_not_called()
+    assert send.call_count == alerts
+    if alerts:
+        assert "18.0km" in send.call_args.args[1]
 
 
 # ==========================================
