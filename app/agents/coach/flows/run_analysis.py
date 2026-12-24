@@ -1,5 +1,4 @@
-import json
-from app.core.gemini_utils import is_billing_error
+from app.core.gemini_utils import DEFAULT_MODEL, GEMINI_API_VERSION, GeminiFailure
 from app.core.user_context import get_primary_user_id
 from datetime import datetime
 from app.core.timezone_utils import get_local_tz
@@ -40,7 +39,9 @@ from app.core.database import get_training_loads, get_weekly_volume
 from app.core.logging_conf import get_module_logger
 
 logger = get_module_logger("coach")
-client = genai.Client(http_options=types.HttpOptions(timeout=120000))  # 120s in ms
+client = genai.Client(
+    http_options=types.HttpOptions(api_version=GEMINI_API_VERSION, timeout=120000)
+)  # 120s in ms
 
 
 def analyze_run_with_gemini(
@@ -49,7 +50,7 @@ def analyze_run_with_gemini(
     meta_data: dict,
     config: dict,
     *,
-    report_billing_error: bool = False,
+    historical: bool = False,
 ):
     logger.info(f"[COACH AGENT] Analyzing run: {activity_name}")
     tz = get_local_tz()
@@ -173,22 +174,26 @@ def analyze_run_with_gemini(
         flow="coach.flows.run_analysis",
         system_inst=system_inst,
         user_prompt=prompt,
-        model=config.get("model_name", "models/gemini-2.5-flash"),
+        model=config.get("model_name", DEFAULT_MODEL),
     )
 
     # 3. Call Gemini with Native Schema
     try:
         chat_session = client.chats.create(
-            model=config.get("model_name", "models/gemini-2.5-flash"),
+            model=config.get("model_name", DEFAULT_MODEL),
             config=types.GenerateContentConfig(
                 system_instruction=system_inst,  # Explicit System Instruction separation
                 temperature=0.7,
                 response_mime_type="application/json",
                 response_schema=RunAnalysisResult,
-                tools=[
-                    update_todays_plan,
-                    set_actual_weekly_target,
-                ],  # Grant AI permission to adjust schedule post-run
+                tools=(
+                    None
+                    if historical
+                    else [
+                        update_todays_plan,
+                        set_actual_weekly_target,
+                    ]
+                ),  # Grant AI permission to adjust schedule post-run
                 thinking_config=types.ThinkingConfig(thinking_budget=0),
             ),
         )
@@ -198,23 +203,20 @@ def analyze_run_with_gemini(
                 "[RUN-ANALYSIS] Gemini returned empty response (MALFORMED_RESPONSE or blocked)"
             )
             return None
-        result = json.loads(response.text)
-
-        analysis_text = result.get("analysis_text", "")
-        if not analysis_text.strip():
-            return analysis_text
-        update_run_gcs_score(activity_id, user_id_str, result.get("gcs_score", 0))
+        result = RunAnalysisResult.model_validate_json(response.text)
+        analysis_text = result.analysis_text.strip()
+        if not analysis_text or not 0 <= result.gcs_score <= 100:
+            return None
+        update_run_gcs_score(activity_id, user_id_str, result.gcs_score)
 
         if chat_id:
             save_message(
                 user_id_str, "model", f"[ANALYSIS] {activity_name}: {analysis_text}"
             )
-            if today_plan:
+            if today_plan and not historical:
                 update_plan_status(user_id_str, run_date_str, "Completed")
 
         return analysis_text
     except Exception as e:
         logger.error(f"[COACH AGENT] Analysis Error: {e}")
-        if report_billing_error and is_billing_error(e):
-            raise
-        return None
+        raise GeminiFailure.from_error(e) from e

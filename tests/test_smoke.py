@@ -436,8 +436,15 @@ def test_coach_zone_formatter_importable():
     assert callable(build_zone_texts)
 
 
-def test_gemini_billing_classifier():
-    from app.core.gemini_utils import is_billing_error
+def test_gemini_model_recovery_symbols():
+    from app.core.gemini_utils import DEFAULT_MODEL, GeminiFailure, validate_coach_model
 
-    assert is_billing_error(Exception("Your prepayment credits are depleted."))
-    assert not is_billing_error(Exception("429 RESOURCE_EXHAUSTED"))
+    assert DEFAULT_MODEL == "models/gemini-flash-latest"
+    assert callable(validate_coach_model)
+    assert issubclass(GeminiFailure, Exception)
+
+
+def test_coaching_review_import():
+    from app.core.database import get_coaching_review
+
+    assert callable(get_coaching_review)

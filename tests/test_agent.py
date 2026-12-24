@@ -135,10 +135,6 @@ class TestHandleTelegramChat(unittest.TestCase):
             "g_vol": patch(
                 "app.agents.coach.agent.get_weekly_volume", return_value=25.0
             ),
-            "g_loads": patch(
-                "app.agents.coach.agent.get_training_loads",
-                return_value={"acute_load_7d": 100, "chronic_load_28d": 400},
-            ),
             "g_mems": patch(
                 "app.agents.coach.agent.get_all_active_memories", return_value=[]
             ),

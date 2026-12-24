@@ -10,14 +10,15 @@ from google.genai import types
 
 # [REFACTOR] Removed Pydantic models from here to comply with Single Responsibility Principle
 
+from app.core.gemini_utils import DEFAULT_MODEL, GEMINI_API_VERSION
+from app.core.user_context import get_primary_user_id
 from app.core.notification import send_telegram_msg, send_typing_action
-from app.core.gemini_utils import extract_text as _extract_gemini_text, is_billing_error
+from app.core.gemini_utils import GeminiFailure, extract_text as _extract_gemini_text
 from app.core.database import (
     save_message,
     load_history_for_gemini,
     clear_history,
-    get_training_loads,
-    get_recent_runs_log,
+    get_coaching_review,
     get_upcoming_plans,
     get_plan_for_date,
     get_weekly_volume,
@@ -36,7 +37,7 @@ from app.agents.coach.flows.morning_briefing import generate_morning_briefing
 from app.agents.coach.utils import (
     send_message_with_retry,
     build_zone_texts,
-    calculate_acwr,
+    build_agent_context,
     calculate_training_phase,
     debug_log_prompt,
     get_formatted_weekly_context,
@@ -76,7 +77,9 @@ from app.core.schemas import MemoryExtractionResult
 from app.core.logging_conf import get_module_logger
 
 logger = get_module_logger("coach")
-client = genai.Client(http_options=types.HttpOptions(timeout=120000))  # 120s in ms
+client = genai.Client(
+    http_options=types.HttpOptions(api_version=GEMINI_API_VERSION, timeout=120000)
+)  # 120s in ms
 
 
 # ==========================================
@@ -406,7 +409,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
     if text in ["/reflect", "/reflection", "/refect"]:
         send_telegram_msg(
             chat_id,
-            "⚙️ [TEST MODE] Đang kích hoạt luồng Phân tích Ký ức & Tổng kết tuần. Quá trình này sẽ mất khoảng 15-30 giây...",
+            "Mình đang xem lại giáo án và các buổi chạy của anh trong tuần.",
         )
 
         try:
@@ -589,6 +592,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
             actual_volume,
             weekly_decision_context,
             runalyze_text=get_runalyze_text(str(chat_id)),
+            athlete_goal=config.get("current_goal", ""),
         )
         today_plan_row = get_plan_for_date(
             str(chat_id), datetime.now(tz).strftime("%Y-%m-%d")
@@ -603,6 +607,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
             get_upcoming_plans(chat_id, limit_days=7),
             active_memories_text,
             today_plan_text=today_plan_text,
+            review=get_coaching_review(chat_id, datetime.now(tz)),
         )
     else:
         # Fast path: skip heavy context — casual chat doesn't need training block
@@ -617,7 +622,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
         system_inst=system_inst,
         user_prompt=f"{task_prompt}\n{text}",
         intent=intent,
-        model=config.get("model_name", "models/gemini-2.5-flash"),
+        model=config.get("model_name", DEFAULT_MODEL),
     )
 
     try:
@@ -650,7 +655,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
         # Fast path caps output for greetings; standard path needs room for full answers
         max_tokens = 512 if intent == "fast" else 2000
         chat_session = client.chats.create(
-            model=config.get("model_name", "models/gemini-2.5-flash"),
+            model=config.get("model_name", DEFAULT_MODEL),
             history=formatted_history[:-1],  # Pass previous history
             config=types.GenerateContentConfig(
                 system_instruction=system_inst,
@@ -686,10 +691,10 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
                 system_inst=standard_inst,
                 user_prompt=f"{task_prompt}\n{text}",
                 intent="standard",
-                model=config.get("model_name", "models/gemini-2.5-flash"),
+                model=config.get("model_name", DEFAULT_MODEL),
             )
             retry_session = client.chats.create(
-                model=config.get("model_name", "models/gemini-2.5-flash"),
+                model=config.get("model_name", DEFAULT_MODEL),
                 history=formatted_history[:-1],
                 config=types.GenerateContentConfig(
                     system_instruction=standard_inst,
@@ -716,11 +721,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
         # [ZONE 3] User-facing notification remains in Vietnamese
         send_telegram_msg(
             chat_id,
-            (
-                "⚠️ Dự án Gemini đã hết tín dụng trả trước. Hãy kiểm tra thanh toán trong Google AI Studio."
-                if is_billing_error(e)
-                else "⚠️ Coach chưa nhận được phản hồi từ Gemini. Hãy thử lại sau."
-            ),
+            f"⚠️ {GeminiFailure.from_error(e)}",
         )
 
 
@@ -732,32 +733,14 @@ def generate_weekly_reflection(config: dict):
     Strictly follows Data Injection (no tool calling for data gathering).
     """
     logger.info("[COACH AGENT] Generating Weekly Self-Reflection...")
-    tz = pytz.timezone(os.getenv("TZ", "Asia/Ho_Chi_Minh"))
-    now = datetime.now(tz)
-    chat_id = os.getenv("TELEGRAM_CHAT_ID")
+    chat_id = get_primary_user_id()
+    if not chat_id:
+        return
     user_id_str = str(chat_id)
+    context = build_agent_context(user_id_str, config)
+    now = context.now
+    recent_logs = get_coaching_review(user_id_str, now)
 
-    # 1. Gather Context (Data Injection Pattern)
-    race_date_str = config.get("race_date", "")
-    phase_info = calculate_training_phase(race_date_str)
-    phase_text = f"{phase_info['phase']} | Cycle: {phase_info['microcycle']}"
-    countdown_text = (
-        f"Còn {phase_info['weeks_left']} tuần đến ngày đua."
-        if race_date_str
-        else "Duy trì thể lực."
-    )
-
-    loads = get_training_loads(user_id_str)
-    acwr_data = calculate_acwr(
-        loads.get("acute_load_7d", 0), loads.get("chronic_load_28d", 0)
-    )
-    actual_volume = get_weekly_volume(user_id_str, now)
-    weekly_decision_context = get_formatted_weekly_context(user_id_str)
-
-    # Fetch recent runs directly from DB (No AI Tool needed)
-    recent_logs = get_recent_runs_log(user_id_str)
-
-    # [ARCHITECTURE UPDATE] Fetch existing active memories globally (Cross-Domain Deduplication)
     memories = get_all_active_memories(user_id_str)
 
     if memories:
@@ -788,19 +771,8 @@ def generate_weekly_reflection(config: dict):
         power_zones_text=power_zones_text,
     )
 
-    shared_context = get_shared_context_block(
-        now.strftime("%A, %Y-%m-%d %H:%M"),
-        user_id_str,
-        phase_text,
-        countdown_text,
-        f"{acwr_data['acwr']} ({acwr_data['status']})",
-        actual_volume,
-        weekly_decision_context,
-    )
-
-    # [NEW FIX] Inject active_memories_text into the builder
     prompt = build_weekly_reflection_prompt(
-        shared_context,
+        context.shared_context,
         recent_logs,
         next_monday_str,
         active_memories=active_memories_text,
@@ -812,29 +784,26 @@ def generate_weekly_reflection(config: dict):
         flow="coach.weekly_reflection",
         system_inst=system_inst,
         user_prompt=prompt,
-        model=config.get("model_name", "models/gemini-2.5-flash"),
+        model=config.get("model_name", DEFAULT_MODEL),
     )
 
-    # 3. Call Gemini with Action Tool allowed
+    # Reflection records a proposal; the plan writer owns schedule changes.
     try:
         chat_session = client.chats.create(
-            model=config.get("model_name", "models/gemini-2.5-flash"),
+            model=config.get("model_name", DEFAULT_MODEL),
             config=types.GenerateContentConfig(
                 system_instruction=system_inst,
                 temperature=0.7,
-                tools=[
-                    set_actual_weekly_target
-                ],  # Crucial: Let AI act on its reflection
                 thinking_config=types.ThinkingConfig(thinking_budget=0),
             ),
         )
 
         # Re-use Resilience Pattern
         response = send_message_with_retry(chat_session, prompt)
-        reflection_text = (
-            _extract_gemini_text(response)
-            or "⚠️ Coach Dyno encountered an error generating the reflection."
-        )
+        reflection_text = _extract_gemini_text(response)
+        if not reflection_text:
+            send_telegram_msg(chat_id, "Mình chưa tạo được bản tổng kết tuần này.")
+            return
 
         # 4. Inject Memory into RAG (Long-term autonomous memory)
         week_str = now.strftime("%Y-%m-%d")
@@ -862,6 +831,7 @@ def generate_weekly_reflection(config: dict):
 
     except Exception as e:
         logger.error(f"[COACH AGENT] Weekly Reflection Error: {e}")
+        send_telegram_msg(chat_id, f"⚠️ {GeminiFailure.from_error(e)}")
 
 
 # --- FLOW 3: AUTONOMOUS MEMORY MANAGER ---
@@ -910,10 +880,10 @@ def extract_implicit_memory(user_id_str: str):
             flow="coach.memory_extraction",
             system_inst="",
             user_prompt=prompt,
-            model=cfg.get("model_name", "models/gemini-2.5-flash"),
+            model=cfg.get("model_name", DEFAULT_MODEL),
         )
         chat_session = client.chats.create(
-            model=cfg.get("model_name", "models/gemini-2.5-flash"),
+            model=cfg.get("model_name", DEFAULT_MODEL),
             config=types.GenerateContentConfig(
                 temperature=0.2,  # Lowered temperature to minimize hallucinations
                 response_mime_type="application/json",

@@ -3,14 +3,17 @@ test_flow_run_analysis.py — Tests for app/agents/coach/flows/run_analysis.py
 =============================================================================
 Covers analyze_run_with_gemini():
   - Success path: returns analysis_text, updates GCS score, marks plan Completed
-  - Gemini error: returns None
+  - Gemini error: raises GeminiFailure
   - No plan found: plan status not updated
-  - Empty analysis_text in response
+  - Empty analysis_text: returns None and leaves the activity pending
+  - Historical replay: no plan tools, no plan status update
 """
 
 import json
 import unittest
 from unittest.mock import patch, MagicMock
+
+from app.core.gemini_utils import GeminiFailure
 
 
 def _make_config():
@@ -149,16 +152,16 @@ class TestAnalyzeRunWithGemini(unittest.TestCase):
         finally:
             self._stop(patchers)
 
-    def test_gemini_exception_returns_none(self):
+    def test_gemini_exception_raises_gemini_failure(self):
         mocks, patchers = self._apply_patches()
         mocks["send_message_with_retry"].side_effect = Exception("Gemini API error")
         try:
             from app.agents.coach.flows.run_analysis import analyze_run_with_gemini
 
-            result = analyze_run_with_gemini(
-                "act_1", "Morning 10K", _make_meta_data(), _make_config()
-            )
-            self.assertIsNone(result)
+            with self.assertRaises(GeminiFailure):
+                analyze_run_with_gemini(
+                    "act_1", "Morning 10K", _make_meta_data(), _make_config()
+                )
         finally:
             self._stop(patchers)
 
@@ -168,14 +171,15 @@ class TestAnalyzeRunWithGemini(unittest.TestCase):
         try:
             from app.agents.coach.flows.run_analysis import analyze_run_with_gemini
 
-            analyze_run_with_gemini(
-                "act_1", "Morning 10K", _make_meta_data(), _make_config()
-            )
+            with self.assertRaises(GeminiFailure):
+                analyze_run_with_gemini(
+                    "act_1", "Morning 10K", _make_meta_data(), _make_config()
+                )
             mocks["update_run_gcs_score"].assert_not_called()
         finally:
             self._stop(patchers)
 
-    def test_empty_analysis_text_returned_as_empty_string(self):
+    def test_empty_analysis_text_stays_pending(self):
         mocks, patchers = self._apply_patches(analysis_text="")
         try:
             from app.agents.coach.flows.run_analysis import analyze_run_with_gemini
@@ -183,7 +187,27 @@ class TestAnalyzeRunWithGemini(unittest.TestCase):
             result = analyze_run_with_gemini(
                 "act_1", "Morning 10K", _make_meta_data(), _make_config()
             )
-            self.assertEqual(result, "")
+            self.assertIsNone(result)
+            mocks["update_run_gcs_score"].assert_not_called()
+        finally:
+            self._stop(patchers)
+
+    def test_historical_run_leaves_plan_unchanged(self):
+        today_plan = {"workout_title": "Easy Run", "description": "60min easy"}
+        mocks, patchers = self._apply_patches(today_plan=today_plan)
+        try:
+            from app.agents.coach.flows import run_analysis
+
+            with patch.object(run_analysis, "types") as types:
+                run_analysis.analyze_run_with_gemini(
+                    "act_1",
+                    "Morning 10K",
+                    _make_meta_data(),
+                    _make_config(),
+                    historical=True,
+                )
+            self.assertIsNone(types.GenerateContentConfig.call_args.kwargs["tools"])
+            mocks["update_plan_status"].assert_not_called()
         finally:
             self._stop(patchers)
 

@@ -21,8 +21,8 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date | Module |
 |----|------|-------|----------|----------|------|--------|
-| [ISS-026](#iss-026--production-reliability-review) | bug | Production reliability review | High | U+AI | 2026-11-20 | Webhooks, ingestion, operations |
-| [ISS-025](#iss-025--gemini-credit-exhaustion-misreported-as-server-overload) | bug | Gemini credit exhaustion misreported as server overload | High | U+AI | 2026-11-17 | `coach/agent.py`, `routers/webhooks.py` |
+| [ISS-029](#iss-029--production-reliability-review) | bug | Production reliability review | High | U+AI | 2026-11-20 | Webhooks, ingestion, operations |
+| [ISS-028](#iss-028--adaptive-personal-endurance-coach) | feature | Adaptive personal endurance coach | High | U+AI | 2026-11-24 | Coach, Telegram, scheduler |
 | [ISS-024](#iss-024--codex-mac-environment-validation) | enhancement | Codex Mac environment validation | Medium | U+AI | 2026-11-16 | Development setup |
 | [ISS-013](#iss-013--multi-tenant-expansion-blocked-by-single-user-design) | feature | Multi-tenant expansion blocked by single-user design | Low | U+AI | 2026-04-26 | `app/agents/coach/` |
 | [ISS-014](#iss-014--no-onboarding-guide-for-physiology-config-fields) | feature | No onboarding guide for physiology config fields (LTHR, rFTP) | Low | U+AI | 2026-04-26 | `docs/`, `config.example.json` |
@@ -34,6 +34,9 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date Found | Closed | Commit | Module |
 |----|------|-------|----------|----------|------------|--------|--------|--------|
+| [ISS-027](#iss-027--proactive-load-alert-reads-a-missing-acwr-field) | bug | Proactive load alert reads a missing ACWR field | High | AI | 2026-11-24 | 2026-11-25 | `bb7f4de` | Scheduler, coach |
+| [ISS-026](#iss-026--coach-model-unavailable-on-configured-api-version) | bug | Coach model unavailable on configured API version | High | U+AI | 2026-11-24 | 2026-11-24 | `cf885c4` | Coach, settings |
+| [ISS-025](#iss-025--gemini-credit-exhaustion-misreported-as-server-overload) | bug | Gemini credit exhaustion misreported as server overload | High | U+AI | 2026-11-17 | 2026-11-24 | `cf885c4` | `coach/agent.py`, `routers/webhooks.py` |
 | [ISS-022](#iss-022--plan-command-shows-daily-suggestion-instead-of-generating-plan) | bug | `/plan` shows daily suggestion instead of generating a plan | High | U | 2026-05-22 | 2026-05-22 | `70565ae` | `coach/agent.py`, `database.py` |
 | [ISS-021](#iss-021--news-agent-504503-causes-silent-topic-drops-no-retry) | bug | News agent 504/503 causes silent topic drops — no retry logic | High | U+AI | 2026-05-18 | 2026-05-18 | `f8d5c27` | `news/agent.py`, `news/memory.py`, `config.example.json` |
 | [ISS-020](#iss-020--webhook-gemini-timeout--silent-analysis-failure-no-run-report) | bug | Webhook Gemini timeout → silent analysis failure, no run report | High | U+AI | 2026-05-17 | 2026-05-17 | feat/garmin-coach-planning | `webhooks.py`, `agent.py`, `utils.py`, `database.py`, `scheduler.py` |
@@ -557,9 +560,45 @@ The generic chat exception handler reports maintenance or overload. The run
 fallback reports a Gemini timeout. Both messages obscure the billing failure.
 Restore credits for the Google AI Studio project used by production, then verify
 Gemini generation. Update error handling to distinguish exhausted credits from
-transient errors and use accurate Vietnamese Telegram messages. The fix branch reports billing failures in chat and run notifications. Billing
-recovery requires credits in the production project.
+transient errors and use accurate Vietnamese Telegram messages. This issue was recorded during log review.
 
-### ISS-026 — Production reliability review
+On November 24, production generation succeeded and all four pending activities
+since November 17 were analyzed. The retry query then returned zero activities.
+For error reporting and scheduler handling, see [the recovery design](features/gemini-error-recovery.md).
+
+### ISS-026 — Coach model unavailable on configured API version
+
+Telegram chat received 404 twice on November 24 for the Flash alias on v1.
+A production probe on v1 also rejected function calling with a listed Flash model.
+The existing model checker verified the Flash alias on v1beta. A production-key
+chat and the four historical analyses succeeded. Both settings forms now probe
+structured generation before persisting a changed coach model.
+See [the recovery design](features/gemini-error-recovery.md).
+
+### ISS-027 — Proactive load alert reads a missing ACWR field
+
+The proactive check reads `loads.get("acwr", 0.0)`. The database returns
+`acute_load_7d` and `chronic_load_28d`, so the load alert branches are skipped.
+The scheduler unit test supplies an `acwr` key that the real query never returns.
+The scheduler and coach utility also apply different labels to the same ratios.
+Reconcile the intended policy, use the shared computation, and exercise the
+database-to-scheduler path with an isolated database and notification sink.
+
+### ISS-028 — Adaptive personal endurance coach
+
+Implement the [approved design](features/adaptive-endurance-coach.md) on
+`feat/adaptive-endurance-coach`. Start with the context baseline and ISS-027,
+then deliver missed-workout follow-up and weekly reflection end to end.
+
+The first implementation covers proactive load alerts, unknown readiness, maintenance
+briefings and dated evidence for chat and reflection. A Telegram webhook regression
+checks that the delivered reflection is saved for later review.
+In three synthetic live-model probes, the responses differed for scheduling conflict
+and fatigue, and reflection compared a prior experiment with this week's evidence.
+In the scheduling case the model still inferred a missed workout from a night shift
+and missing activity data. Include this counterexample in the replay gate before
+enabling autonomous schedule changes. Plan revisions and undo are still pending.
+
+### ISS-029 — Production reliability review
 
 Scope includes Telegram webhook authentication, callback ownership, database write failures, partial Runalyze sync, configuration writes, backup consistency and service-specific rollback. Register the Telegram webhook with the same secret as the service before deploying the branch. Use an isolated restore drill before production rollout.

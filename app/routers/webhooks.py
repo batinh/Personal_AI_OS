@@ -6,7 +6,6 @@ from fastapi import APIRouter, Request, BackgroundTasks, HTTPException
 
 from app.core.user_context import get_primary_user_id
 from app.core.config import load_config
-from app.core.gemini_utils import is_billing_error
 from app.core.notification import (
     send_telegram_msg,
     send_html_email,
@@ -22,6 +21,7 @@ from app.core.database import (
     get_plan_for_date,
 )
 from app.core.logging_conf import get_module_logger
+from app.core.gemini_utils import GeminiFailure
 from app.agents.coach.agent import analyze_run_with_gemini, handle_telegram_chat
 from app.agents.coach.runalyze_activities import get_activity_client
 from app.agents.coach.harvest import (
@@ -133,16 +133,14 @@ def run_activity_workflow(activity_id: str):
 
     # 2. Handover to AI for semantic analysis and GCS scoring
     logger.info("[*] Sending Data to Gemini...")
-    failure_reason = "Gemini chưa tạo được phân tích cho bài này."
+    reason = "Chưa có kết quả phân tích AI."
     try:
         analysis_text = analyze_run_with_gemini(
-            activity_id, act_name, meta_data, config, report_billing_error=True
+            activity_id, act_name, meta_data, config
         )
-    except Exception as exc:
-        if not is_billing_error(exc):
-            raise
+    except GeminiFailure as exc:
         analysis_text = None
-        failure_reason = "Dự án Gemini đã hết tín dụng trả trước. Hãy kiểm tra thanh toán trong Google AI Studio."
+        reason = str(exc)
 
     # [NEW ARCHITECTURE] 2.5: Inject immediately into RAG Memory (Tier 3)
     if analysis_text and chat_id:
@@ -211,7 +209,7 @@ def run_activity_workflow(activity_id: str):
         fallback_msg = (
             f"✅ <b>Đã lưu bài chạy:</b> {act_name}\n"
             f"📏 {dist_km}km · ⏱ {moving_min} phút · ❤️ {avg_hr} bpm\n"
-            f"⚠️ {failure_reason}"
+            f"⚠️ {reason}"
         )
         send_telegram_msg(chat_id, fallback_msg)
         logger.warning(
