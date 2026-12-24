@@ -21,7 +21,6 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date | Module |
 |----|------|-------|----------|----------|------|--------|
-| [ISS-030](#iss-030--nutrition-alert-calls-get-on-a-sqlite-row) | bug | Nutrition alert calls .get on a SQLite row | High | AI | 2026-12-24 | Scheduler |
 | [ISS-028](#iss-028--adaptive-personal-endurance-coach) | feature | Adaptive personal endurance coach | High | U+AI | 2026-11-24 | Coach, Telegram, scheduler |
 | [ISS-024](#iss-024--codex-mac-environment-validation) | enhancement | Codex Mac environment validation | Medium | U+AI | 2026-11-16 | Development setup |
 | [ISS-013](#iss-013--multi-tenant-expansion-blocked-by-single-user-design) | feature | Multi-tenant expansion blocked by single-user design | Low | U+AI | 2026-04-26 | `app/agents/coach/` |
@@ -34,6 +33,7 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date Found | Closed | Commit | Module |
 |----|------|-------|----------|----------|------------|--------|--------|--------|
+| [ISS-030](#iss-030--nutrition-alert-calls-get-on-a-sqlite-row) | bug | Nutrition alert calls .get on a SQLite row | High | AI | 2026-12-24 | 2026-12-24 | `e8f3671` | Scheduler |
 | [ISS-029](#iss-029--production-reliability-review) | bug | Production reliability review | High | U+AI | 2026-11-20 | 2026-12-24 | `b06317e` | Webhooks, ingestion, operations |
 | [ISS-027](#iss-027--proactive-load-alert-reads-a-missing-acwr-field) | bug | Proactive load alert reads a missing ACWR field | High | AI | 2026-11-24 | 2026-11-25 | `bb7f4de` | Scheduler, coach |
 | [ISS-026](#iss-026--coach-model-unavailable-on-configured-api-version) | bug | Coach model unavailable on configured API version | High | U+AI | 2026-11-24 | 2026-11-24 | `cf885c4` | Coach, settings |
