@@ -21,7 +21,7 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date | Module |
 |----|------|-------|----------|----------|------|--------|
-| [ISS-029](#iss-029--production-reliability-review) | bug | Production reliability review | High | U+AI | 2026-11-20 | Webhooks, ingestion, operations |
+| [ISS-030](#iss-030--nutrition-alert-calls-get-on-a-sqlite-row) | bug | Nutrition alert calls .get on a SQLite row | High | AI | 2026-12-24 | Scheduler |
 | [ISS-028](#iss-028--adaptive-personal-endurance-coach) | feature | Adaptive personal endurance coach | High | U+AI | 2026-11-24 | Coach, Telegram, scheduler |
 | [ISS-024](#iss-024--codex-mac-environment-validation) | enhancement | Codex Mac environment validation | Medium | U+AI | 2026-11-16 | Development setup |
 | [ISS-013](#iss-013--multi-tenant-expansion-blocked-by-single-user-design) | feature | Multi-tenant expansion blocked by single-user design | Low | U+AI | 2026-04-26 | `app/agents/coach/` |
@@ -34,6 +34,7 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date Found | Closed | Commit | Module |
 |----|------|-------|----------|----------|------------|--------|--------|--------|
+| [ISS-029](#iss-029--production-reliability-review) | bug | Production reliability review | High | U+AI | 2026-11-20 | 2026-12-24 | `b06317e` | Webhooks, ingestion, operations |
 | [ISS-027](#iss-027--proactive-load-alert-reads-a-missing-acwr-field) | bug | Proactive load alert reads a missing ACWR field | High | AI | 2026-11-24 | 2026-11-25 | `bb7f4de` | Scheduler, coach |
 | [ISS-026](#iss-026--coach-model-unavailable-on-configured-api-version) | bug | Coach model unavailable on configured API version | High | U+AI | 2026-11-24 | 2026-11-24 | `cf885c4` | Coach, settings |
 | [ISS-025](#iss-025--gemini-credit-exhaustion-misreported-as-server-overload) | bug | Gemini credit exhaustion misreported as server overload | High | U+AI | 2026-11-17 | 2026-11-24 | `cf885c4` | `coach/agent.py`, `routers/webhooks.py` |
@@ -602,3 +603,13 @@ enabling autonomous schedule changes. Plan revisions and undo are still pending.
 ### ISS-029 — Production reliability review
 
 Scope includes Telegram webhook authentication, callback ownership, database write failures, partial Runalyze sync, configuration writes, backup consistency and service-specific rollback. Register the Telegram webhook with the same secret as the service before deploying the branch. Use an isolated restore drill before production rollout.
+
+Deployed to T440 on 2026-12-24. The public webhook returned 403 without the secret and
+200 with it. The migration kept every row count on a copy of the production database.
+
+### ISS-030 — Nutrition alert calls .get on a SQLite row
+
+`task_nutrition_alert` calls `plan_row.get("target_distance_km")`, but `sqlite3.Row` has no
+`.get()`. The job fails whenever tomorrow has a plan, so the alert is never sent.
+Production logged the AttributeError on 2026-12-24 at 20:00. Use `row["column"]` and
+cover the job with a test against a real SQLite row.
