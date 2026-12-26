@@ -21,6 +21,7 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date | Module |
 |----|------|-------|----------|----------|------|--------|
+| [ISS-033](#iss-033--long-term-memory-broken-by-tokenizers-10) | bug | Long-term memory broken by tokenizers 1.0 | High | AI | 2026-12-26 | Dependencies, RAG memory |
 | [ISS-032](#iss-032--coach-dyno-ignores-the-garmin-plan) | feature | Coach Dyno follows the Garmin plan and recovery data | High | U+AI | 2026-12-26 | Coach, Garmin, scheduler |
 | [ISS-028](#iss-028--adaptive-personal-endurance-coach) | feature | Adaptive personal endurance coach | High | U+AI | 2026-11-24 | Coach, Telegram, scheduler |
 | [ISS-024](#iss-024--codex-mac-environment-validation) | enhancement | Codex Mac environment validation | Medium | U+AI | 2026-11-16 | Development setup |
@@ -632,3 +633,9 @@ because the client read the wrong fields, and `_safe()` hid it. Body Battery sto
 instead of the level. The coach also quoted heart rate zones that differ from the watch.
 Phases and source rules are in [the design](features/garmin-dyno.md). Phase 1 covers the plan, recovery
 data, briefing time, undo and one ACWR.
+
+### ISS-033 — Long-term memory broken by tokenizers 1.0
+
+The image rebuilt on 2026-12-24 pulled `tokenizers 1.0.0`, an unpinned dependency of ChromaDB 0.6.3.
+Every embedding call then failed with `no attribute 'enable_truncation'`, so memory search and new
+memories stopped while `/health` stayed green. Pin the last working version and check embeddings on deploy.
