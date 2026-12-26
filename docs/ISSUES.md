@@ -21,6 +21,7 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date | Module |
 |----|------|-------|----------|----------|------|--------|
+| [ISS-031](#iss-031--expired-race-and-chat-requests-that-never-save) | bug | Expired race stays in Race Week and chat requests never save | High | U+AI | 2026-12-26 | Coach, Telegram, scheduler |
 | [ISS-028](#iss-028--adaptive-personal-endurance-coach) | feature | Adaptive personal endurance coach | High | U+AI | 2026-11-24 | Coach, Telegram, scheduler |
 | [ISS-024](#iss-024--codex-mac-environment-validation) | enhancement | Codex Mac environment validation | Medium | U+AI | 2026-11-16 | Development setup |
 | [ISS-013](#iss-013--multi-tenant-expansion-blocked-by-single-user-design) | feature | Multi-tenant expansion blocked by single-user design | Low | U+AI | 2026-04-26 | `app/agents/coach/` |
@@ -613,3 +614,11 @@ Deployed to T440 on 2026-12-24. The public webhook returned 403 without the secr
 `.get()`. The job fails whenever tomorrow has a plan, so the alert is never sent.
 Production logged the AttributeError on 2026-12-24 at 20:00. Use `row["column"]` and
 cover the job with a test against a real SQLite row.
+
+### ISS-031 — Expired race and chat requests that never save
+
+`race_date` stayed at 2026-07-19 after the race, and `calculate_training_phase` returned Race Week
+for any past date. Chat had no tool to change it, and keyword routing withheld the write tools from
+requests such as "Cập nhật plan". `/setup` refused races less than four weeks away. The test suite
+also wrote chat rows to the production database when run on T440.
+See [the design](features/dynamic-race-coach.md).
