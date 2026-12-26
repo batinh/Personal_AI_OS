@@ -1,6 +1,6 @@
 # Garmin × Coach Dyno: thiết kế lại
 
-Trạng thái: **đề xuất, chờ duyệt** · 2026-12-26 · Thay phần Garmin trong
+Trạng thái: **phương án cuối, chờ lệnh bắt đầu** · 2026-12-26 · Thay phần Garmin trong
 [garmin-coach-planning](garmin-coach-planning.md), nối tiếp [dynamic-race-coach](dynamic-race-coach.md).
 
 ## 1. Kết luận
@@ -9,7 +9,7 @@ Garmin là nơi vận động viên (VĐV) đang sống: đồng hồ đeo 24/7,
 3.611 hoạt động đều ở đó. Coach Dyno hiện chỉ lấy vài con số mỗi sáng, một phần bị sai, rồi tự nghĩ ra
 một lịch khác. Thiết kế mới đảo lại:
 
-1. **Garmin là nguồn sự thật** cho giáo án, lịch, bài chạy và sức khỏe.
+1. **Garmin là nguồn sự thật** cho giáo án, lịch và sức khỏe. **Runalyze là phòng phân tích** (mục 5).
 2. **Dyno là bộ não huấn luyện**: hiểu hoàn cảnh, giải thích, điều chỉnh. Không tranh lịch với Garmin.
 3. **Telegram là nơi trò chuyện**: nói bình thường là đủ, nút bấm chỉ để xác nhận nhanh.
 4. **Dyno ghi ngược được lên đồng hồ**: tạo bài, đặt lịch. Có xem trước, xác nhận, hoàn tác.
@@ -38,6 +38,7 @@ Nguyên tắc: trả lời câu hỏi trước, số liệu chỉ để chứng 
 | Sai ý nghĩa | "Body Battery sáng" thực ra là lượng pin **sạc được** | Lời khuyên dựa trên số sai |
 | Nuốt lỗi | `_safe()` biến mọi lỗi thành `None` | Hỏng nhiều tháng không ai biết |
 | Sai giờ | Briefing 05:00; đồng bộ 05:45; giấc ngủ kết thúc 05:30 | Tin sáng không có đêm vừa rồi |
+| Mất lịch sử | App không có bài nào từ 27/06 đến 07/11; Garmin có 68 bài, 519 km | Coach không biết cả mùa hè tập gì |
 | Ngưỡng lệch | Garmin: LTHR 164, FTP 310 W. Config: 168, 315 W | Zone lệch |
 
 ## 4. Bản đồ dữ liệu Garmin
@@ -88,14 +89,44 @@ Dyno chọn mức nhẹ nhất giải quyết được vấn đề.
 **Trung thực về mục tiêu.** Garmin dự báo FM 3:55, Runalyze 4:35, Techcombank 06/12 thực chạy khoảng 5:03.
 Dyno nêu cả ba, ưu tiên kết quả thật và bài dài gần đây, rồi để VĐV chọn.
 
-**Một chỉ số, một nguồn**
+### Garmin hay Runalyze
 
-| Chỉ số | Nguồn chính | Ghi chú |
-|---|---|---|
-| Giáo án, lịch, hồi phục, giấc ngủ | Garmin | |
-| ACWR, Training Status | Garmin | Bỏ hai ACWR khác khỏi lời khuyên để không tự mâu thuẫn |
-| CTL/ATL/TSB, marathon shape | Runalyze | Garmin không có tương đương |
-| LTHR, FTP | Config, VĐV xác nhận | Garmin lệch thì Dyno hỏi, không tự đổi |
+Runalyze nhận dữ liệu từ chính Garmin. Vì vậy: **Garmin cho biết điều gì đã và sẽ diễn ra; Runalyze cho biết
+điều đó có nghĩa gì về lâu dài.** Mỗi chỉ số có đúng một nguồn chính. Không trộn, không lấy trung bình.
+
+Đối chiếu trên sáu ngày từ 17/12 đến 26/12:
+
+| Chỉ số | Garmin | Runalyze | Kết luận |
+|---|---|---|---|
+| HRV, điểm ngủ | 48 ms, 77 | 48 ms, 77 | Trùng cả sáu ngày |
+| Giờ ngủ, nhịp tim nghỉ | 345', 49 | 346', 50 | Lệch tối đa một đơn vị |
+| ACWR ngày 20/12 | 1.4 | 0.6 | Khác công thức và giờ chốt: phải chọn một |
+| VO2max | 51 | 37.7 | Hai thang đo khác nhau, không so được |
+| Dự báo FM | 3:55 | 4:35 | Kỷ lục FM trong Runalyze là 4:29 |
+| Cự ly, nhịp tim từng bài | 10.02 km, 147 | 10.02 km, 147 | Trùng |
+
+| Nhu cầu | Nguồn chính | Dự phòng | Lý do |
+|---|---|---|---|
+| Giáo án, lịch, các bước bài, giải | **Garmin** | Lịch đã lưu trong app | Lịch bài và giải bên Runalyze đang trống |
+| Tạo bài, đặt lịch lên đồng hồ | **Garmin** | Chỉ lưu trong app | Đồng hồ đọc từ Garmin |
+| Giấc ngủ, HRV, nhịp tim nghỉ | **Garmin** | Runalyze | Nguồn gốc, có sớm hơn |
+| Readiness, Body Battery, stress, thời gian hồi phục | **Garmin** | Không có | Chỉ Garmin có |
+| Tải ngắn hạn: ACWR, Training Status, cân bằng tải | **Garmin** | ACWR của app, ghi rõ nguồn | Tính cả bài không phải chạy |
+| So bài dự định với bài thật | **Garmin** | Ghép theo ngày | Bài chạy mang `workoutId` của giáo án, ghép chính xác |
+| Lap, HR zone, thời tiết, giày, tập bổ trợ | **Garmin** | Runalyze một phần | Chi tiết hơn |
+| Stream và chỉ số từng bài: decoupling, GAP, power | **Runalyze** | Garmin | Luồng hiện tại đã chạy ổn, không xây lại |
+| Thể lực dài hạn: CTL, ATL, TSB, monotony | **Runalyze** | Không có | Garmin không có tương đương |
+| Sẵn sàng marathon: marathon shape | **Runalyze** | Không có | Xét cả khối lượng và bài dài |
+| Dự báo thành tích | **Runalyze** | Garmin, nêu để tham khảo | Gần kết quả thật hơn |
+| Xu hướng VO2max | **Runalyze** | Garmin, không trộn thang đo | Đã có chuỗi dài |
+| LTHR, FTP | **Config, VĐV xác nhận** | | Garmin lệch thì Dyno hỏi, không tự đổi |
+| Cảm giác, đau, bận, mong muốn | **VĐV qua Telegram** | | Đứng trên mọi con số |
+
+**Khi một bên hỏng:** dùng dự phòng và nói rõ, ví dụ "HRV lấy từ Runalyze". Không có dự phòng thì nói chưa có dữ liệu.
+**Khi hai bên khác nhau:** Dyno dùng nguồn chính. Chỉ nêu cả hai khi bàn mục tiêu giải.
+
+Mỗi bài chạy là một bản ghi: số đo và stream từ Runalyze, thêm `workoutId`, lap, HR zone và Training Load từ Garmin,
+ghép theo giờ bắt đầu.
 
 ## 6. Kiến trúc
 
@@ -202,28 +233,48 @@ khi tin đó có thể thay đổi quyết định. VĐV nói "đừng nhắc ch
 |---|---|
 | `garminconnect` không chính thức, Garmin có thể đổi hoặc chặn | Ghim phiên bản, ngắt mạch, dùng dữ liệu đã lưu, giữ Runalyze làm đường dự phòng |
 | Phiên đăng nhập hỏng (đã gặp 25/12, tự đăng nhập lại được) | Báo Telegram khi cần đăng nhập lại, không thử dồn dập |
+| Hai nguồn ghi trùng một bài | Ghép theo giờ bắt đầu và cự ly, không tạo bản ghi thứ hai |
 | Bị giới hạn tần suất khi nạp lịch sử | Nạp ban đêm theo lô 100, có điểm dừng |
 | Dữ liệu sức khỏe gửi cho Gemini | Chỉ gửi bản tóm tắt cần cho câu hỏi, không gửi tọa độ GPS |
 | Token và khóa đang để quyền đọc cho mọi user trên máy (0644) | Chuyển về 0600 ở giai đoạn 1 |
 | AI diễn giải quá mức | Số do code tính, AI chỉ giải thích; không chẩn đoán bệnh |
 
-## 10. Lộ trình
+## 10. Kế hoạch thực hiện
 
-| Giai đoạn | VĐV nhận được | Xong khi |
-|---|---|---|
-| **1. Đúng và cùng lịch** | Dyno thấy giáo án, giải và bài hôm nay; số liệu hồi phục đúng; briefing sau khi ngủ dậy | Lịch hiệu lực khớp Garmin tới 17/01; không còn trường trống do đọc sai |
-| **2. Hiểu sâu** | So bài dự định với bài thật, lap và zone, tìm trong nhiều năm lịch sử, `garmin_read` | Trả lời đúng bộ 20 câu hỏi mẫu, có số liệu đối chiếu |
-| **3. Lên đồng hồ** | Tạo bài, đặt lịch, hoàn tác từ Telegram | Một bài thử đi đủ vòng: tạo, thấy trên lịch, hoàn tác sạch |
-| **4. Đồng hành** | Nhắc đúng lúc, chiến thuật giải, tập bổ trợ, hồi phục sau giải | VĐV thấy hữu ích sau hai tuần dùng |
+### Giai đoạn 1: đúng và cùng lịch (trước 20:30 ngày 27/12)
 
-Mỗi giai đoạn là một PR, dùng được ngay và quay lại được. Giai đoạn 1 cần xong trước 20:30 ngày 27/12.
-Từ nay đến 17/01, thay đổi giáo án chỉ nhỏ và theo ý VĐV: ba tuần cuối là lúc giữ nhịp, không phải lúc thử nghiệm.
-
-## 11. Cần VĐV quyết định
-
-| Câu hỏi | Đề xuất |
+| Việc | Kiểm tra |
 |---|---|
-| Lấy giáo án Garmin làm lịch gốc? | Có |
-| Ghi lên Garmin cần xác nhận từng lần? | Có, đến khi VĐV tin tưởng |
-| Ngày đã đổi hiện hai bài trên đồng hồ? | Chấp nhận, để giáo án gốc nguyên vẹn |
-| Cập nhật LTHR 164, FTP 310 W? | Có, vì gần đây hơn; VĐV xác nhận |
+| Gateway Garmin: danh sách hàm đọc, phân biệt trống với lỗi, token 0600 | Giả lập lỗi, không còn nuốt lỗi |
+| Sửa Sleep Score, HRV đêm, stress, Training Status, Body Battery | Khớp số trên Garmin của sáu ngày |
+| Đọc giáo án và giải, dựng lịch hiệu lực hai lớp | Đủ mọi bài từ 27/12 đến 17/01 |
+| Job Chủ Nhật không tự sinh lịch khi có giáo án Garmin | Chạy thử trên bản sao DB |
+| Chat và briefing đọc lịch hiệu lực; dời, bỏ, đổi bài và hoàn tác trong app | Hội thoại thử với Gemini |
+| Briefing gửi khi có giấc ngủ, trễ nhất 06:30 | Thử ba trường hợp: có, chậm, mất kết nối |
+| Áp bảng nguồn ở mục 5: một ACWR, có dự phòng | Tắt từng nguồn rồi kiểm tra câu trả lời |
+| LTHR 164, FTP 310 W; nạp 68 bài còn thiếu từ Runalyze | Chạy thử trước, đối chiếu 519 km |
+
+### Giai đoạn 2: hiểu sâu
+
+Ghép bài theo `workoutId`, so từng lap và zone; `garmin_read`, `find_activities`; lịch sử nhiều năm; tính cả tập bổ trợ.
+**Xong khi:** trả lời đúng 20 câu hỏi mẫu, đối chiếu được số liệu.
+
+### Giai đoạn 3: lên đồng hồ
+
+Tạo bài, đặt lịch, xác nhận bằng nút, hoàn tác.
+**Xong khi:** một bài thử, có VĐV đồng ý trước, đi đủ vòng tạo, thấy trên lịch, gỡ sạch.
+
+### Giai đoạn 4: đồng hành
+
+Chiến thuật cho ngày 17/01, tập bổ trợ, hồi phục sau giải, nhắc đúng lúc.
+**Xong khi:** VĐV thấy hữu ích. Phần chiến thuật giải làm trước, cần xong trước ngày 10/01.
+
+Mỗi giai đoạn là một PR: test, thử trên bản sao DB, CI xanh, backup, deploy, theo dõi log. Có thể quay lại từng giai đoạn.
+Từ nay đến 17/01 chỉ chỉnh giáo án nhỏ và theo ý VĐV. Đây là lúc giữ nhịp, không phải lúc thử nghiệm.
+
+## 11. Đã chốt với VĐV (2026-12-26)
+
+1. Giáo án Garmin là lịch gốc.
+2. Mỗi lần ghi lên Garmin đều cần VĐV xác nhận.
+3. Chấp nhận ngày đã đổi hiện hai bài trên đồng hồ; giáo án gốc giữ nguyên.
+4. LTHR 164 bpm, FTP 310 W.
