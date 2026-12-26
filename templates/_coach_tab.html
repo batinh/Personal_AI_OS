@@ -1,0 +1,338 @@
+<style>
+  .coach-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid #edf2f7; }
+  .coach-row:first-child { border-top: 0; }
+  .coach-row .grow { flex: 1; min-width: 0; }
+  .coach-tag { font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #edf2f7; color: #4a5568; white-space: nowrap; }
+  .coach-tag.main { background: #2b6cb0; color: #fff; }
+  .coach-tag.key { background: #fefcbf; color: #744210; }
+  .coach-tag.done { background: #c6f6d5; color: #22543d; }
+  .coach-day { width: 76px; font-variant-numeric: tabular-nums; color: #4a5568; font-size: 0.86rem; flex-shrink: 0; }
+  .coach-zone { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid #edf2f7; font-variant-numeric: tabular-nums; }
+  .coach-note { font-size: 0.82rem; color: #4a5568; }
+  #coachMessage:empty { display: none; }
+  .coach-row .grow { overflow-wrap: anywhere; }
+  @media (max-width: 768px) {
+    /* Labels and buttons share the first line, text gets the full width below. */
+    .coach-row { flex-wrap: wrap; }
+    .coach-row .grow { flex: 1 1 100%; order: 3; }
+    .coach-row .btn:first-of-type { margin-left: auto; }
+  }
+</style>
+
+<div id="coachMessage" role="status" aria-live="polite"></div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="stat-card mb-3">
+      <div class="d-flex justify-content-between align-items-center">
+        <div class="form-section-header mb-0"><i class="fas fa-flag-checkered me-2"></i>Giải và mục tiêu</div>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="addRaceBtn">Thêm giải</button>
+      </div>
+      <form id="raceForm" class="row g-2 mt-2" hidden>
+        <input type="hidden" id="raceOriginalDate">
+        <div class="col-12">
+          <label class="form-label small fw-semibold" for="raceName">Tên giải</label>
+          <input class="form-control" id="raceName" maxlength="120">
+        </div>
+        <div class="col-6 col-md-4">
+          <label class="form-label small fw-semibold" for="raceDate">Ngày đua</label>
+          <input type="date" class="form-control" id="raceDate" required>
+        </div>
+        <div class="col-6 col-md-4">
+          <label class="form-label small fw-semibold" for="raceDistance">Cự ly (km)</label>
+          <input type="number" class="form-control" id="raceDistance" list="raceDistances" min="1" max="200" step="0.1" required>
+          <datalist id="raceDistances"><option value="5"><option value="10"><option value="21.1"><option value="42.2"></datalist>
+        </div>
+        <div class="col-6 col-md-4">
+          <label class="form-label small fw-semibold" for="raceGoal">Mục tiêu (giờ:phút)</label>
+          <input class="form-control" id="raceGoal" placeholder="Để trống nếu chưa chốt" inputmode="numeric">
+        </div>
+        <div class="col-12 col-md-6">
+          <label class="form-label small fw-semibold" for="racePriority">Vai trò</label>
+          <select class="form-select" id="racePriority">
+            <option value="A">Giải chính</option>
+            <option value="B">Giải phụ, chạy nghiêm túc</option>
+            <option value="C">Giải phụ, chạy cho vui</option>
+          </select>
+        </div>
+        <div class="col-12 d-flex gap-2">
+          <button class="btn btn-primary btn-sm">Lưu giải</button>
+          <button type="button" class="btn btn-light btn-sm" id="cancelRaceBtn">Bỏ qua</button>
+        </div>
+      </form>
+      <div id="raceList" class="mt-2"></div>
+    </div>
+
+    <div class="stat-card mb-3">
+      <div class="form-section-header"><i class="fas fa-calendar-alt me-2"></i>Lịch 14 ngày tới</div>
+      <p class="coach-note">Lấy từ giáo án Garmin, cộng những gì bạn đã đổi với coach. Muốn đổi, nhắn coach trên Telegram, ví dụ "thứ Tư bận, dời sang thứ Năm".</p>
+      <div id="planList"></div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="stat-card mb-3">
+      <div class="form-section-header"><i class="fas fa-heartbeat me-2"></i>Đo từ đồng hồ</div>
+      <ul class="list-unstyled mb-2" id="recoveryList"></ul>
+      <div class="small fw-semibold mt-3">Vùng nhịp tim coach đang dùng</div>
+      <div id="zoneList"></div>
+      <div class="form-check form-switch mt-3">
+        <input class="form-check-input" type="checkbox" id="garminSwitch">
+        <label class="form-check-label" for="garminSwitch">Đồng bộ Garmin</label>
+      </div>
+      <div class="d-flex align-items-center gap-3 mt-2">
+        <button type="button" class="btn btn-sm btn-outline-primary" id="syncBtn">Đồng bộ ngay</button>
+        <span class="coach-note" id="lastSync"></span>
+      </div>
+    </div>
+
+    <form class="stat-card mb-3" id="profileForm">
+      <div class="form-section-header"><i class="fas fa-user me-2"></i>Thông số và thói quen</div>
+      <div class="row g-3">
+        <div class="col-6">
+          <label class="form-label small fw-semibold" for="p_lthr_bpm">Nhịp tim ngưỡng, LTHR</label>
+          <input type="number" class="form-control" id="p_lthr_bpm" min="0" max="220">
+        </div>
+        <div class="col-6">
+          <label class="form-label small fw-semibold" for="p_rftp_watts">Công suất ngưỡng (W)</label>
+          <input type="number" class="form-control" id="p_rftp_watts" min="0" max="600">
+        </div>
+        <div class="col-6">
+          <label class="form-label small fw-semibold" for="p_max_hr">Nhịp tim tối đa</label>
+          <input type="number" class="form-control" id="p_max_hr" min="120" max="230">
+        </div>
+        <div class="col-6">
+          <label class="form-label small fw-semibold" for="p_rest_hr">Nhịp tim nghỉ</label>
+          <input type="number" class="form-control" id="p_rest_hr" min="30" max="110">
+        </div>
+        <div class="col-6">
+          <label class="form-label small fw-semibold" for="p_threshold_pace_per_km">Pace ngưỡng (giây/km)</label>
+          <input type="number" class="form-control" id="p_threshold_pace_per_km" min="0" max="900">
+        </div>
+        <div class="col-6">
+          <label class="form-label small fw-semibold" for="p_gender">Giới tính</label>
+          <select class="form-select" id="p_gender"><option value="male">Nam</option><option value="female">Nữ</option></select>
+        </div>
+        <p class="coach-note mb-0">Vùng nhịp tim lấy từ đồng hồ. Nhịp tối đa, nhịp nghỉ và giới tính dùng để tính tải mỗi bài. LTHR, công suất và pace ngưỡng: nhập 0 nếu chưa biết. Pace 4:50/km là 290 giây.</p>
+        <div class="col-6">
+          <label class="form-label small fw-semibold" for="p_training_days_per_week">Số buổi mỗi tuần</label>
+          <input type="number" class="form-control" id="p_training_days_per_week" min="1" max="7">
+        </div>
+        <div class="col-6">
+          <label class="form-label small fw-semibold" for="p_current_weekly_km">Km mỗi tuần</label>
+          <input type="number" class="form-control" id="p_current_weekly_km" min="0" max="300" step="0.5">
+        </div>
+        <fieldset class="col-12">
+          <legend class="form-label small fw-semibold mb-1" style="font-size:0.875em;">Ngày thích nghỉ</legend>
+          <div class="d-flex flex-wrap gap-3" id="restDays"></div>
+        </fieldset>
+        <div class="col-12" id="maintenanceGroup">
+          <label class="form-label small fw-semibold" for="p_maintenance_goal">Điều bạn muốn giữ khi chưa có giải</label>
+          <input class="form-control" id="p_maintenance_goal" maxlength="300" placeholder="Ví dụ: chạy 4 buổi mỗi tuần, thấy khỏe">
+        </div>
+        <p class="coach-note mb-0">Coach tôn trọng thói quen này khi dời hoặc xếp lại lịch. Km mỗi tuần chỉ dùng khi chưa có lịch sử chạy.</p>
+        <div class="col-12"><button class="btn btn-primary">Lưu thông số</button></div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const NUMBERS = ['lthr_bpm', 'rftp_watts', 'max_hr', 'rest_hr', 'threshold_pace_per_km', 'training_days_per_week', 'current_weekly_km'];
+  const LABELS = {
+    lthr_bpm: 'LTHR', rftp_watts: 'công suất ngưỡng', max_hr: 'nhịp tim tối đa', rest_hr: 'nhịp tim nghỉ', gender: 'giới tính',
+    threshold_pace_per_km: 'pace ngưỡng', training_days_per_week: 'số buổi mỗi tuần', current_weekly_km: 'km mỗi tuần',
+    preferred_rest_days: 'ngày thích nghỉ', maintenance_goal: 'điều muốn giữ',
+  };
+  let state = null;
+
+  // Text always goes in through textContent: race names come from outside the app.
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function say(text, kind = 'success') {
+    $('coachMessage').replaceChildren(text ? el('div', `alert alert-${kind}`, text) : '');
+  }
+
+  async function api(method, path, body) {
+    const res = await fetch(`/console/coach${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail = typeof data.detail === 'string' ? data.detail : 'Chưa lưu. Hãy kiểm tra lại các ô vừa nhập.';
+      throw new Error(detail);
+    }
+    return data;
+  }
+
+  // Disables the control while the request runs, then redraws from the server's answer.
+  async function run(control, action, done) {
+    control.disabled = true;
+    say('');
+    try {
+      const data = await action();
+      render(data);
+      if (done) done(data);
+    } catch (error) {
+      say(error.message, 'danger');
+      if (state) $('garminSwitch').checked = state.garmin.enabled;
+    } finally {
+      control.disabled = false;
+    }
+  }
+
+  function dayLabel(iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return `${DAYS[(new Date(y, m - 1, d).getDay() + 6) % 7]} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+  }
+
+  function renderRaces() {
+    $('raceList').replaceChildren(...state.races.map(race => {
+      const row = el('div', 'coach-row');
+      const main = el('div', 'grow');
+      main.append(el('div', 'fw-semibold', race.name));
+      const when = race.days_left === 0 ? 'hôm nay' : `còn ${race.days_left} ngày`;
+      const [y, m, d] = race.date.split('-');
+      main.append(el('div', 'coach-note', `${d}/${m}/${y}, ${when} · ${race.distance_km} km · ${race.goal_time ? 'mục tiêu ' + race.goal_time : 'chưa chốt mục tiêu'}`));
+      const edit = el('button', 'btn btn-sm btn-light', 'Sửa');
+      edit.type = 'button';
+      edit.setAttribute('aria-label', `Sửa giải ${race.name}`);
+      edit.onclick = () => openRace(race);
+      const remove = el('button', 'btn btn-sm btn-light text-danger', 'Xóa');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', `Xóa giải ${race.name}`);
+      remove.onclick = () => {
+        if (confirm(`Xóa giải "${race.name}"?`)) run(remove, () => api('DELETE', `/races/${race.date}`), () => say('Đã xóa giải.'));
+      };
+      row.append(el('span', `coach-tag ${race.is_target ? 'main' : ''}`, race.is_target ? 'Giải chính' : 'Giải phụ'), main, edit, remove);
+      return row;
+    }));
+    if (!state.races.length) $('raceList').append(el('p', 'coach-note mb-0', 'Chưa có giải nào. Bấm "Thêm giải", hoặc nhắn coach trên Telegram.'));
+  }
+
+  function renderPlan() {
+    $('planList').replaceChildren(...state.plan.map(day => {
+      const row = el('div', 'coach-row');
+      const main = el('div', 'grow');
+      const title = el('div', day.is_rest ? 'text-muted' : 'fw-semibold', day.title);
+      main.append(title);
+      if (!day.is_rest && day.detail) main.append(el('div', 'coach-note', day.detail.replace(/\.? ?(Bài khóa của tuần|Nguồn: giáo án Garmin)/g, '').trim()));
+      row.append(el('div', 'coach-day', dayLabel(day.date)), main);
+      if (day.is_done) row.append(el('span', 'coach-tag done', 'Đã xong'));
+      else if (day.is_key) row.append(el('span', 'coach-tag key', 'Bài khóa'));
+      if (day.is_adjusted) row.append(el('span', 'coach-tag', 'Đã chỉnh'));
+      return row;
+    }));
+    if (!state.plan.length) $('planList').append(el('p', 'coach-note mb-0', 'Chưa có lịch. Bấm "Đồng bộ ngay" để đọc giáo án Garmin, hoặc nhắn coach xếp lịch.'));
+  }
+
+  function renderWatch() {
+    const recovery = state.recovery ? state.recovery.split(' | ') : ['Chưa có dữ liệu hồi phục.'];
+    $('recoveryList').replaceChildren(...recovery.map(text => el('li', '', text)));
+    $('zoneList').replaceChildren(...state.zones.map((range, i) => {
+      const row = el('div', 'coach-zone');
+      row.append(el('span', '', `Z${i + 1}`), el('span', '', range));
+      return row;
+    }));
+    if (!state.zones.length) $('zoneList').append(el('p', 'coach-note mb-0', 'Chưa đọc được từ đồng hồ, coach đang tính từ LTHR.'));
+    $('garminSwitch').checked = state.garmin.enabled;
+    $('syncBtn').disabled = !state.garmin.enabled;
+    $('lastSync').textContent = state.garmin.last_sync ? `Lần cuối: ${state.garmin.last_sync}` : 'Chưa đồng bộ lần nào';
+  }
+
+  function renderProfile() {
+    const p = state.profile;
+    NUMBERS.forEach(name => { $(`p_${name}`).value = p[name] ?? ''; });
+    $('p_gender').value = p.gender || 'male';
+    $('p_maintenance_goal').value = p.maintenance_goal || '';
+    $('maintenanceGroup').hidden = state.races.length > 0;
+    $('restDays').replaceChildren(...DAYS.map((name, i) => {
+      const box = el('div', 'form-check');
+      const input = el('input', 'form-check-input');
+      input.type = 'checkbox';
+      input.id = `rest_${i}`;
+      input.checked = (p.preferred_rest_days || []).includes(i);
+      const label = el('label', 'form-check-label', name);
+      label.htmlFor = input.id;
+      box.append(input, label);
+      return box;
+    }));
+  }
+
+  function render(data) {
+    const keepProfile = state !== null && $('profileForm').dataset.dirty === '1';
+    const loadedProfile = state && state.profile;
+    state = data;
+    renderRaces();
+    renderPlan();
+    renderWatch();
+    // Unsaved typing survives other actions; its baseline must stay what was loaded.
+    if (keepProfile) state.profile = loadedProfile;
+    else renderProfile();
+  }
+
+  function readProfile() {
+    const p = { gender: $('p_gender').value, preferred_rest_days: DAYS.map((_, i) => i).filter(i => $(`rest_${i}`).checked) };
+    NUMBERS.forEach(name => { p[name] = $(`p_${name}`).value === '' ? state.profile[name] : Number($(`p_${name}`).value); });
+    if (!$('maintenanceGroup').hidden) p.maintenance_goal = $('p_maintenance_goal').value.trim();
+    return p;
+  }
+
+  function openRace(race) {
+    $('raceForm').hidden = false;
+    $('raceOriginalDate').value = race ? race.date : '';
+    $('raceName').value = race ? race.name : '';
+    $('raceDate').value = race ? race.date : '';
+    $('raceDistance').value = race ? race.distance_km : '';
+    $('raceGoal').value = race ? race.goal_time : '';
+    $('racePriority').value = race ? race.priority : (state && state.races.length ? 'B' : 'A');
+    $('raceName').focus();
+  }
+
+  $('addRaceBtn').onclick = () => openRace(null);
+  $('cancelRaceBtn').onclick = () => { $('raceForm').hidden = true; };
+  $('raceForm').onsubmit = event => {
+    event.preventDefault();
+    run(event.submitter, () => api('PUT', '/races', {
+      name: $('raceName').value,
+      date: $('raceDate').value,
+      distance_km: Number($('raceDistance').value),
+      goal_time: $('raceGoal').value,
+      priority: $('racePriority').value,
+      original_date: $('raceOriginalDate').value || null,
+    }), () => { $('raceForm').hidden = true; say('Đã lưu giải. Coach dùng thông tin mới ngay.'); });
+  };
+
+  $('profileForm').oninput = () => { $('profileForm').dataset.dirty = '1'; };
+  $('profileForm').onsubmit = event => {
+    event.preventDefault();
+    const submitted = readProfile();
+    const loaded = state.profile;
+    run(event.submitter, async () => {
+      const data = await api('PUT', '/profile', { loaded, submitted });
+      $('profileForm').dataset.dirty = '';
+      return data;
+    }, data => {
+      if (!data.conflicts.length) return say('Đã lưu thông số.');
+      const names = data.conflicts.map(name => LABELS[name] || name).join(', ');
+      say(`Chưa lưu ${names}: vừa được đổi ở nơi khác. Trang đang hiện giá trị mới nhất, các ô còn lại đã lưu.`, 'warning');
+    });
+  };
+
+  $('garminSwitch').onchange = event => run(event.target, () => api('PUT', '/garmin', { enabled: event.target.checked }),
+    data => say(data.garmin.enabled ? 'Đã bật đồng bộ Garmin.' : 'Đã tắt đồng bộ Garmin. Coach dùng dữ liệu đã lưu và Runalyze.'));
+  $('syncBtn').onclick = event => run(event.currentTarget, () => api('POST', '/garmin/sync'), () => say('Đã đồng bộ Garmin.'));
+
+  api('GET', '/state').then(render).catch(error => say(`Chưa tải được dữ liệu: ${error.message}`, 'danger'));
+})();
+</script>

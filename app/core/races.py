@@ -13,6 +13,8 @@ HALF_MARATHON_KM = 21.0
 TARGET_PRIORITY = "A"
 DEFAULT_RACE_NAME = "Giải mục tiêu"
 PRIORITIES = ("A", "B", "C")
+MIN_RACE_KM = 1.0
+MAX_RACE_KM = 200.0
 
 
 def parse_race_date(value: object) -> Optional[date]:
@@ -73,6 +75,33 @@ def describe_race(race: dict) -> str:
     return f"{race['name']} ({race['distance_km']:g} km) ngày {day_text}, {goal_text}"
 
 
+def build_race(
+    name: str,
+    race_date: str,
+    distance_km: float,
+    priority: str,
+    target_time_min: Optional[int],
+    today: date,
+) -> dict:
+    """Validate race details from any surface. Raises ValueError in Vietnamese."""
+    race_day = parse_race_date(race_date)
+    if race_day is None:
+        raise ValueError("ngày giải phải có dạng YYYY-MM-DD")
+    if race_day < today:
+        raise ValueError(f"ngày {race_day:%d/%m/%Y} đã qua")
+    if not MIN_RACE_KM <= float(distance_km) <= MAX_RACE_KM:
+        raise ValueError("cự ly phải từ 1 đến 200 km")
+    if priority.upper() not in PRIORITIES:
+        raise ValueError("mức ưu tiên phải là A, B hoặc C")
+    return {
+        "name": name.strip() or DEFAULT_RACE_NAME,
+        "date": race_day.isoformat(),
+        "distance_km": float(distance_km),
+        "target_time_min": target_time_min or None,
+        "priority": priority.upper(),
+    }
+
+
 def _with_target(config: dict, race: Optional[dict]) -> dict:
     if race is None:
         return {
@@ -101,6 +130,17 @@ def drop_race(config: dict, race_date: str, today: date) -> dict:
     """Remove the race on ``race_date`` and pick the target again."""
     races = [r for r in upcoming_races(config, today) if r["date"] != race_date]
     return _with_target({**config, "races": races}, select_target_race(races))
+
+
+def set_main_race(config: dict, race: dict, today: date) -> dict:
+    """Make ``race`` the only A race. Other A races stay on the calendar as B."""
+    races = [
+        {**r, "priority": "B"} if r.get("priority") == TARGET_PRIORITY else r
+        for r in upcoming_races(config, today)
+    ]
+    main = {**race, "priority": TARGET_PRIORITY}
+    others = {**config, "races": races, "race_date": ""}
+    return add_race(others, main, today)
 
 
 def roll_to_next_race(config: dict, today: date) -> dict:

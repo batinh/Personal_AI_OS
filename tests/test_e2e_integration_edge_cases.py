@@ -135,7 +135,7 @@ class TestConfigReload(unittest.TestCase):
         os.environ["ADMIN_PASSWORD"] = "testpassword123"
         self.client = _make_client()
 
-    @patch("app.routers.console.save_config")
+    @patch("app.routers.console.update_config")
     @patch("app.routers.console.reload_scheduler")
     @patch("app.routers.console.load_config", return_value=_STUB_CONFIG)
     def test_config_reload_on_save(self, mock_load, mock_reload, mock_save):
@@ -170,9 +170,13 @@ class TestConfigReload(unittest.TestCase):
         mock_reload.assert_called_once()
 
         # Verify the saved config contains the updated values
-        saved_config = mock_save.call_args[0][0]
+        saved_config = mock_save.call_args[0][0](_STUB_CONFIG)
         self.assertEqual(saved_config.get("system_instruction"), "Updated coach")
-        self.assertEqual(saved_config.get("current_goal"), "Sub-4h marathon")
+        self.assertEqual(saved_config["scheduler"]["briefing_time"], "07:00")
+        # Races and goals are edited in the coaching tab, never by this form
+        self.assertEqual(
+            saved_config.get("current_goal"), _STUB_CONFIG.get("current_goal")
+        )
 
 
 if __name__ == "__main__":

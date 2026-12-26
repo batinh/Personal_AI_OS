@@ -13,6 +13,7 @@ def _tmp_data_dir(tmp_path, monkeypatch):
 
     monkeypatch.setattr(gc, "_TOKEN_FILE", tmp_path / "garmin_tokens.json")
     monkeypatch.setattr(gc, "_CIRCUIT_STATE_FILE", tmp_path / "garmin_circuit.json")
+    monkeypatch.setattr(gc, "is_garmin_enabled", lambda: True)
     yield tmp_path
 
 

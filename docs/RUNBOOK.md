@@ -295,7 +295,7 @@ docker logs airunningcoach | grep -i "NEWS-WATCH\|NEWS-SCORER\|feed"
 
 **News agent disabled message:**
 - Verify `news_agent.enabled: true` in `data/config.json`
-- Reload config via `/admin` → "Reload scheduler"
+- Save the Settings tab in `/console`; it reloads the scheduler
 
 ---
 

@@ -32,7 +32,7 @@ from app.agents.coach.flows.morning_briefing import generate_morning_briefing
 from app.services.weather import get_today_weather
 from app.agents.news.agent import generate_news_briefing
 from app.services.log_auditor import run_audit
-from app.agents.coach.garmin_client import get_garmin_client
+from app.agents.coach.garmin_client import get_garmin_client, is_garmin_enabled
 from app.agents.coach.runalyze_client import get_runalyze_client
 from app.agents.coach.setup_flow import cleanup_stale_setup_sessions
 from app.agents.coach.flows.weekly_plan_generation import generate_weekly_plan
@@ -127,7 +127,8 @@ def task_briefing_when_awake():
             return
 
         try:
-            sync_garmin_plan(user_id)
+            if is_garmin_enabled():
+                sync_garmin_plan(user_id)
         except Exception as e:
             logger.warning("[SCHEDULER] Briefing uses the stored plan: %s", e)
         if not get_runalyze_daily_load(user_id, today):
@@ -322,6 +323,9 @@ def task_garmin_sync():
         user_id = str(get_primary_user_id())
         if not user_id or user_id == "None":
             logger.warning("[SCHEDULER] No primary user ID. Skipping Garmin sync.")
+            return
+        if not is_garmin_enabled():
+            logger.info("[SCHEDULER] Garmin sync is turned off.")
             return
         logger.info("[SCHEDULER] Syncing Garmin daily metrics...")
         garmin = get_garmin_client()

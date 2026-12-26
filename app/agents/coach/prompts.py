@@ -181,6 +181,7 @@ def get_shared_context_block(
     garmin_status_text: str = "",
     runalyze_text: str = "",
     athlete_goal: str = "",
+    habits: str = "",
 ) -> str:
     """Dynamic data block providing sensory context to the AI.
 
@@ -215,10 +216,11 @@ def get_shared_context_block(
     )
 
     goal_line = f"\n- Mục tiêu VĐV đã chọn: {athlete_goal}" if athlete_goal else ""
+    habits_line = f"\n- Thói quen: {habits}" if habits else ""
     return f"""
 [BỐI CẢNH HIỆN TẠI]
 - Thời gian hệ thống: {now_str}
-- Mục tiêu: {countdown_text}{goal_line}
+- Mục tiêu: {countdown_text}{goal_line}{habits_line}
 - User ID: {chat_id}
 - Giai đoạn: {phase_text}
 - Thể trạng (ACWR): {acwr_text}{garmin_line}{runalyze_line}

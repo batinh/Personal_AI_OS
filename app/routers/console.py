@@ -3,18 +3,21 @@
 # Merges: admin (settings, system control) + dashboard (metrics, charts, training log) + memory view
 
 import json
+from datetime import date
 from typing import Optional
 
 from starlette.concurrency import run_in_threadpool
-from fastapi import HTTPException, APIRouter, Request, Form, Depends
+from fastapi import HTTPException, APIRouter, Request, Depends
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.agent import client as coach_client
 from app.core.gemini_utils import GeminiFailure, validate_coach_model
-from app.core.config import load_config, save_config
+from app.core.config import load_config, save_config, update_config
+from app.core.form_merge import merge_form
 from app.core.notification import send_html_email
+from app.core.races import select_target_race, upcoming_races
 from app.core.logging_conf import (
     log_capture_string,
     apply_log_levels,
@@ -39,6 +42,22 @@ from app.services.requirements_coverage import load_requirements_matrix
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
 logger = get_module_logger("admin")
+
+
+_SETTINGS_LABELS = {
+    "system_instruction": "Tính cách coach",
+    "user_profile": "Giới thiệu về bạn",
+    "task_description": "Nhiệm vụ phân tích",
+    "analysis_requirements": "Yêu cầu phân tích",
+    "report_structure": "Cấu trúc báo cáo",
+    "output_format": "Quy tắc trình bày",
+    "briefing_time": "Giờ briefing",
+    "backup_time": "Giờ sao lưu",
+    "harvest_hours": "Giờ đồng bộ bài chạy",
+    "harvest_minute": "Phút đồng bộ",
+    "model_name": "Model AI",
+    "email_enabled": "Gửi email",
+}
 
 
 # ==========================================
@@ -109,6 +128,14 @@ async def console_page(
             "memories": memories,
             # Settings / System
             "config": config,
+            "settings_loaded": _settings_snapshot(config),
+            "settings_conflicts": [
+                _SETTINGS_LABELS[name]
+                for name in request.query_params.get("conflict", "").split(",")
+                if name in _SETTINGS_LABELS
+            ],
+            "settings_saved": request.query_params.get("saved") == "1",
+            "target_race": select_target_race(upcoming_races(config, date.today())),
             "logs": logs_text,
             "service_active": state.service_active,
             # News settings
@@ -126,33 +153,63 @@ async def console_page(
 # ==========================================
 # 💾 SAVE SETTINGS — POST
 # ==========================================
+_SETTINGS_TEXT = (
+    "system_instruction",
+    "user_profile",
+    "task_description",
+    "analysis_requirements",
+    "report_structure",
+    "output_format",
+)
+_SCHEDULE_DEFAULTS = {
+    "briefing_time": "05:00",
+    "backup_time": "02:00",
+    "harvest_hours": "0,6,12,18",
+    "harvest_minute": "15",
+}
+
+
+def _settings_snapshot(config: dict) -> dict:
+    """The values the Settings form edits, flat, as the form shows them."""
+    schedule = {**_SCHEDULE_DEFAULTS, **(config.get("scheduler") or {})}
+    return {
+        **{name: config.get(name) or "" for name in _SETTINGS_TEXT},
+        **{name: str(schedule[name]) for name in _SCHEDULE_DEFAULTS},
+        "model_name": config.get("model_name") or "",
+        "email_enabled": bool((config.get("email_config") or {}).get("enabled")),
+    }
+
+
+def _apply_settings(config: dict, changes: dict) -> dict:
+    top = {k: v for k, v in changes.items() if k in (*_SETTINGS_TEXT, "model_name")}
+    schedule = {k: v for k, v in changes.items() if k in _SCHEDULE_DEFAULTS}
+    email = dict(config.get("email_config") or {})
+    if "email_enabled" in changes:
+        email["enabled"] = changes["email_enabled"]
+    return {
+        **config,
+        **top,
+        "scheduler": {**(config.get("scheduler") or {}), **schedule},
+        "email_config": email,
+    }
+
+
 @router.post("/console/save")
-async def console_save(
-    request: Request,
-    system_instruction: str = Form(...),
-    user_profile: str = Form(...),
-    task_description: str = Form(""),
-    analysis_requirements: str = Form(""),
-    report_structure: str = Form(""),
-    output_format: str = Form(""),
-    max_hr: int = Form(185),
-    rest_hr: int = Form(55),
-    race_date: Optional[str] = Form(None),
-    race_distance_km: float = Form(21.1),
-    threshold_pace_per_km: int = Form(0),
-    gender: str = Form("male"),
-    current_goal: str = Form(""),
-    briefing_time: str = Form("06:00"),
-    backup_time: str = Form("02:00"),
-    harvest_hours: str = Form("0,6,12,18"),
-    harvest_minute: str = Form("15"),
-    email_enabled: Optional[str] = Form(None),
-    debug_mode: Optional[str] = Form(None),
-    model_name: Optional[str] = Form(None),
-    username: str = Depends(verify_admin),
-):
-    config = load_config()
-    if model_name is not None and model_name != config.get("model_name"):
+async def console_save(request: Request, username: str = Depends(verify_admin)):
+    """Save the settings the user edited, leaving newer changes elsewhere alone."""
+    form = await request.form()
+    current = _settings_snapshot(load_config())
+    submitted = {name: str(form[name]) for name in current if name in form}
+    loaded = current
+    if "loaded_json" in form:
+        loaded = json.loads(str(form["loaded_json"]))
+        # An unticked checkbox is not submitted at all.
+        submitted["email_enabled"] = form.get("email_enabled") == "on"
+    else:
+        submitted.pop("email_enabled", None)
+
+    model_name = submitted.get("model_name")
+    if model_name and model_name not in (current["model_name"], loaded["model_name"]):
         try:
             await run_in_threadpool(validate_coach_model, coach_client, model_name)
         except Exception as exc:
@@ -164,35 +221,18 @@ async def console_save(
                 detail=f"Chưa lưu cấu hình. {GeminiFailure.from_error(exc)}",
             ) from exc
 
-    config["system_instruction"] = system_instruction
-    config["user_profile"] = user_profile
-    config["task_description"] = task_description
-    config["analysis_requirements"] = analysis_requirements
-    config["report_structure"] = report_structure
-    config["output_format"] = output_format
-    config["max_hr"] = max_hr
-    config["rest_hr"] = rest_hr
-    config["race_date"] = race_date
-    config["race_distance_km"] = race_distance_km
-    config["threshold_pace_per_km"] = threshold_pace_per_km
-    config["gender"] = gender
-    config["current_goal"] = current_goal
-    config["scheduler"] = {
-        "briefing_time": briefing_time,
-        "backup_time": backup_time,
-        "harvest_hours": harvest_hours,
-        "harvest_minute": harvest_minute,
-    }
-    if "email_config" not in config:
-        config["email_config"] = {}
-    config["email_config"]["enabled"] = email_enabled == "on"
-    config["debug_mode"] = debug_mode == "on"
-    if model_name is not None:
-        config["model_name"] = model_name
-    save_config(config)
+    conflicts: list[str] = []
+
+    def apply(config: dict) -> dict:
+        result = merge_form(loaded, submitted, _settings_snapshot(config))
+        conflicts.extend(result.conflicts)
+        return _apply_settings(config, result.changes)
+
+    update_config(apply)
     reload_scheduler()
     logger.info(f"[CONSOLE] User '{username}' saved configuration.")
-    return RedirectResponse(url="/console?tab=settings", status_code=303)
+    outcome = f"&conflict={','.join(conflicts)}" if conflicts else "&saved=1"
+    return RedirectResponse(url=f"/console?tab=settings{outcome}", status_code=303)
 
 
 @router.get("/console/save", include_in_schema=False)
@@ -303,7 +343,7 @@ def _is_circuit_open() -> bool:
 
 @router.get("/console/setup")
 async def get_setup_state(request: Request, _=Depends(verify_admin)):
-    """Return current coaching profile + garmin status for pre-filling the web form."""
+    """Return Garmin connection status for the setup tab."""
     from app.core.config import load_config
     from app.core.secrets import has_garmin_credentials, decrypt_garmin_credentials
     from app.core.database import get_garmin_daily_metrics
@@ -314,27 +354,6 @@ async def get_setup_state(request: Request, _=Depends(verify_admin)):
 
     cfg = load_config()
     user_id = get_primary_user_id()
-
-    # Coaching profile from config
-    _DAY_ABBRS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-    rest_days_raw = cfg.get("setup", {}).get("preferred_rest_days", [])
-    # Normalise: stored as int weekday indices (0=Mon) or already as abbr strings
-    rest_days_abbr = [
-        _DAY_ABBRS[d] if isinstance(d, int) and 0 <= d < 7 else str(d)
-        for d in rest_days_raw
-    ]
-
-    coaching = {
-        "race_distance_km": cfg.get("race_distance_km"),
-        "race_date": cfg.get("race_date"),
-        "race_target_time_min": cfg.get("race_target_time_min"),
-        "current_weekly_km": cfg.get("setup", {}).get(
-            "current_weekly_km", cfg.get("current_weekly_km")
-        ),
-        "training_days_per_week": cfg.get("setup", {}).get("training_days_per_week"),
-        "preferred_rest_days": rest_days_abbr,
-        "is_complete": bool(cfg.get("race_date") and cfg.get("race_distance_km")),
-    }
 
     # Garmin status (no plaintext password)
     garmin_cfg = cfg.get("garmin", {})
@@ -362,90 +381,7 @@ async def get_setup_state(request: Request, _=Depends(verify_admin)):
         "is_connected": (_has_oauth_token() or has_creds) and not _is_circuit_open(),
     }
 
-    return JSONResponse({"coaching": coaching, "garmin": garmin})
-
-
-@router.post("/console/setup/coaching")
-async def save_coaching_profile(request: Request, _=Depends(verify_admin)):
-    """Validate and save coaching profile from web form."""
-    from app.agents.coach.setup_validators import (
-        validate_distance,
-        validate_date,
-        validate_time,
-        validate_kmweek,
-        validate_days,
-        validate_rest_days,
-    )
-    from app.agents.coach.setup_flow import finalize_setup
-    from app.core.user_context import get_primary_user_id
-    from fastapi.responses import JSONResponse
-
-    body = await request.json()
-    errors = {}
-
-    # Validators return (ok, value, error_msg) 3-tuples
-    dist_ok, dist_val, dist_err = validate_distance(
-        str(body.get("race_distance_km", ""))
-    )
-    if not dist_ok:
-        errors["race_distance_km"] = (
-            dist_err or "Cự ly không hợp lệ (ví dụ: 10, 21.1, 42.2)"
-        )
-
-    date_ok, date_val, date_err = validate_date(str(body.get("race_date", "")))
-    if not date_ok:
-        errors["race_date"] = date_err or "Ngày không hợp lệ hoặc đã qua"
-
-    km_ok, km_val, km_err = validate_kmweek(str(body.get("current_weekly_km", "")))
-    if not km_ok:
-        errors["current_weekly_km"] = km_err or "Số km không hợp lệ (0–200)"
-
-    days_ok, days_val, days_err = validate_days(
-        str(body.get("training_days_per_week", ""))
-    )
-    if not days_ok:
-        errors["training_days_per_week"] = days_err or "Số ngày tập phải từ 3–6"
-
-    # Validate time uses race_distance_km for pace sanity check
-    time_ok, time_val, time_err = validate_time(
-        str(body.get("race_target_time_min", "")),
-        race_distance_km=dist_val or 21.1,
-    )
-    if not time_ok:
-        errors["race_target_time_min"] = (
-            time_err or "Thời gian không hợp lệ (ví dụ: 1:45 hoặc 105)"
-        )
-
-    # preferred_rest_days arrives as JSON array ["sat", "sun"] — join for validator
-    rest_days_raw = body.get("preferred_rest_days", [])
-    if isinstance(rest_days_raw, list):
-        rest_days_str = ", ".join(str(d) for d in rest_days_raw)
-    else:
-        rest_days_str = str(rest_days_raw)
-    rest_ok, rest_val, rest_err = validate_rest_days(
-        rest_days_str, training_days=days_val or 5
-    )
-    if not rest_ok:
-        errors["preferred_rest_days"] = rest_err or "Ngày nghỉ không hợp lệ"
-
-    if errors:
-        return JSONResponse({"success": False, "errors": errors}, status_code=422)
-
-    # Write to config using same path as Telegram wizard
-    collected_data = {
-        "race_distance_km": dist_val,
-        "race_date": date_val,
-        "race_target_time_min": time_val,
-        "current_weekly_km": km_val,
-        "training_days_per_week": days_val,
-        "preferred_rest_days": rest_val,
-    }
-    user_id = get_primary_user_id()
-    finalize_setup(user_id, collected_data)
-
-    return JSONResponse(
-        {"success": True, "message": "Đã lưu hồ sơ tập luyện thành công."}
-    )
+    return JSONResponse({"garmin": garmin})
 
 
 @router.post("/console/setup/garmin")
@@ -509,14 +445,17 @@ async def save_garmin_credentials(request: Request, _=Depends(verify_admin)):
         )
 
     # Update garmin.enabled in config
-    cfg = load_config()
-    cfg.setdefault("garmin", {})["enabled"] = enabled
-    save_config(cfg)
+    update_config(
+        lambda config: {
+            **config,
+            "garmin": {**(config.get("garmin") or {}), "enabled": enabled},
+        }
+    )
 
     return JSONResponse(
         {
             "success": True,
-            "message": "Kết nối Garmin thành công! Đồng bộ sẽ chạy lúc 05:45 sáng.",
+            "message": "Kết nối Garmin thành công!",
             "garmin_status": {
                 "is_connected": True,
                 "has_credentials": True,

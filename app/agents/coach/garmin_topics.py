@@ -25,6 +25,16 @@ _TYPE_RULES = (
     ("recovery", "Recovery"),
     ("marathon", "Race"),
 )
+_STATUS_LABELS = {
+    "PRODUCTIVE": "đang tiến bộ",
+    "PEAKING": "đạt đỉnh",
+    "MAINTAINING": "duy trì",
+    "RECOVERY": "hồi phục",
+    "UNPRODUCTIVE": "tập nhiều nhưng chưa tiến bộ",
+    "STRAINED": "căng, cần hồi phục",
+    "OVERREACHING": "quá tải",
+    "DETRAINING": "giảm thể lực",
+}
 KEY_TYPES = frozenset({"LongRun", "Interval", "Tempo", "Race"})
 
 
@@ -140,7 +150,8 @@ def format_recovery(metrics: Optional[dict], runalyze: Optional[dict] = None) ->
     r = runalyze or {}
     parts = []
     if m.get("training_status"):
-        parts.append(f"Trạng thái tập {m['training_status']}")
+        status = m["training_status"]
+        parts.append(f"Trạng thái tập: {_STATUS_LABELS.get(status, status)}")
     if m.get("training_readiness_score") is not None:
         parts.append(f"Readiness {m['training_readiness_score']}/100")
     if m.get("hrv_last_night") is not None:

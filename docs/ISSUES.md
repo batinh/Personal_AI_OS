@@ -21,6 +21,7 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date | Module |
 |----|------|-------|----------|----------|------|--------|
+| [ISS-034](#iss-034--console-and-chat-keep-separate-race-settings) | bug | Console and chat keep separate race settings | High | U+AI | 2026-12-26 | Console, coach |
 | [ISS-033](#iss-033--long-term-memory-broken-by-tokenizers-10) | bug | Long-term memory broken by tokenizers 1.0 | High | AI | 2026-12-26 | Dependencies, RAG memory |
 | [ISS-032](#iss-032--coach-dyno-ignores-the-garmin-plan) | feature | Coach Dyno follows the Garmin plan and recovery data | High | U+AI | 2026-12-26 | Coach, Garmin, scheduler |
 | [ISS-028](#iss-028--adaptive-personal-endurance-coach) | feature | Adaptive personal endurance coach | High | U+AI | 2026-11-24 | Coach, Telegram, scheduler |
@@ -639,3 +640,11 @@ data, briefing time, undo and one ACWR.
 The image rebuilt on 2026-12-24 pulled `tokenizers 1.0.0`, an unpinned dependency of ChromaDB 0.6.3.
 Every embedding call then failed with `no attribute 'enable_truncation'`, so memory search and new
 memories stopped while `/health` stayed green. Pin the last working version and check embeddings on deploy.
+
+### ISS-034 — Console and chat keep separate race settings
+
+The console wrote the old `race_*` and `current_goal` fields while the coach reads `config["races"]`.
+Goals saved in the console never reached the coach, deleted race dates came back, and a page opened
+earlier overwrote newer chat changes. Some fields had no effect, and LTHR, FTP and zones were hidden.
+The run report also had no upcoming schedule, so it invented the next workout.
+See [the design](features/coach-console.md).

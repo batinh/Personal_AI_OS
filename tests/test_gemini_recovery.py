@@ -40,25 +40,23 @@ def test_scheduler_batch(monkeypatch, blocks, calls):
     send.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "module, handler", [("admin", "save_settings"), ("console", "console_save")]
-)
-def test_model_validation_precedes_settings_changes(monkeypatch, module, handler):
-    import asyncio
-    from importlib import import_module
-    from fastapi import HTTPException
+def test_model_validation_precedes_settings_changes(monkeypatch):
+    from fastapi.testclient import TestClient
 
-    router = import_module(f"app.routers.{module}")
+    from app.core.admin_auth import verify_admin
+    from app.main import app
+    from app.routers import console
+
     config = {"model_name": "previous", "system_instruction": "original"}
-    monkeypatch.setattr(router, "load_config", lambda: config)
-    probe = Mock(side_effect=TimeoutError())
-    monkeypatch.setattr(router, "validate_coach_model", probe)
+    monkeypatch.setattr(console, "load_config", lambda: config)
+    monkeypatch.setattr(
+        console, "validate_coach_model", Mock(side_effect=TimeoutError())
+    )
     save = Mock()
-    monkeypatch.setattr(router, "save_config", save)
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(
-            getattr(router, handler)(None, "new", "runner", model_name="candidate")
-        )
-    assert error.value.status_code == 422
-    assert config == {"model_name": "previous", "system_instruction": "original"}
+    monkeypatch.setattr(console, "update_config", save)
+    monkeypatch.setitem(app.dependency_overrides, verify_admin, lambda: "admin")
+    response = TestClient(app).post(
+        "/console/save", data={"system_instruction": "new", "model_name": "candidate"}
+    )
+    assert response.status_code == 422
     save.assert_not_called()

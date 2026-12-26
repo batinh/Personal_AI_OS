@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 # --- IMPORTS (Modular Structure) ---
 from app.core.database import init_db, DB_PATH
 from app.core.config import load_config, CONFIG_PATH
-from app.routers import webhooks, admin, dashboard, console, audit, metrics
+from app.routers import webhooks, coach_console, dashboard, console, audit, metrics
 from app.services.scheduler import start_scheduler, scheduler
 from app.core.logging_conf import setup_logging, apply_log_levels
 
@@ -81,7 +81,7 @@ app = FastAPI(
 # 4. Register Routers
 app.include_router(webhooks.router)
 app.include_router(console.router)  # Unified console (replaces admin + dashboard)
-app.include_router(admin.router)  # Legacy — redirects to /console
+app.include_router(coach_console.router)
 app.include_router(dashboard.router)  # Legacy — redirects to /console
 app.include_router(audit.router)  # Log audit dashboard
 app.include_router(metrics.router)  # Coverage / test metrics

@@ -45,6 +45,7 @@ from app.agents.coach.utils import (
     calculate_acwr,
     calculate_training_phase,
     debug_log_prompt,
+    describe_habits,
     get_formatted_weekly_context,
 )
 from app.services.rag_memory import rag_db
@@ -583,6 +584,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
             ),
             runalyze_text=get_runalyze_text(str(chat_id)),
             athlete_goal=config.get("current_goal", ""),
+            habits=describe_habits(config),
         )
         today_plan_row = get_plan_for_date(
             str(chat_id), datetime.now(tz).strftime("%Y-%m-%d")

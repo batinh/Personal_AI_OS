@@ -8,6 +8,7 @@ from typing import Optional
 from app.agents.coach import garmin_topics as topics
 from app.core.logging_conf import get_module_logger
 from app.core.database import upsert_garmin_daily_metrics, get_garmin_daily_metrics
+from app.core.config import load_config
 from app.core.secrets import decrypt_garmin_credentials
 
 logger = get_module_logger("garmin_client")
@@ -93,6 +94,11 @@ def _record_failure() -> bool:
         return True
     _save_circuit_state(state)
     return False
+
+
+def is_garmin_enabled() -> bool:
+    """The athlete's switch for Garmin sync. On unless they turned it off."""
+    return bool((load_config().get("garmin") or {}).get("enabled", True))
 
 
 def _reset_circuit() -> None:
@@ -182,6 +188,9 @@ class GarminClient:
         Fetch daily wellness metrics from Garmin Connect and store in DB.
         Returns True on success, False on failure.
         """
+        if not is_garmin_enabled():
+            logger.info("[GARMIN] Sync is turned off, skipping")
+            return False
         if _is_circuit_open():
             logger.info("[GARMIN] Circuit open — skipping sync, using cached values")
             return False
@@ -239,14 +248,19 @@ class GarminClient:
         """Call one allowlisted read-only Garmin method. Errors propagate."""
         if method not in _READ_METHODS:
             raise PermissionError(f"Garmin method not allowed: {method}")
+        self._ensure_available()
+        return getattr(self._get_client(), method)(*args)
+
+    @staticmethod
+    def _ensure_available() -> None:
+        if not is_garmin_enabled():
+            raise RuntimeError("Garmin sync is turned off")
         if _is_circuit_open():
             raise RuntimeError("Garmin circuit breaker is open")
-        return getattr(self._get_client(), method)(*args)
 
     def read_heart_rate_zones(self) -> list:
         """Zones configured on the athlete's watch. Read-only."""
-        if _is_circuit_open():
-            raise RuntimeError("Garmin circuit breaker is open")
+        self._ensure_available()
         return self._get_client().connectapi("/biometric-service/heartRateZones")
 
     def _collect_metrics(self, client, target_date: date) -> dict:
@@ -413,6 +427,12 @@ def execute_garmin_sync(chat_id: str) -> None:
 
     from app.core.notification import send_telegram_msg
     from app.core.user_context import get_primary_user_id
+
+    if not is_garmin_enabled():
+        send_telegram_msg(
+            chat_id, "Đồng bộ Garmin đang tắt. Bật lại ở Console, tab Huấn luyện."
+        )
+        return
 
     # Reset singleton so fresh credentials are read from disk (credentials may have been
     # saved after the singleton was first created at startup).

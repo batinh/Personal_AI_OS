@@ -273,11 +273,15 @@
       </a>
 
       <div class="nav-section-label" style="margin-top:8px;">Configure</div>
+      <a class="nav-item-link {{ 'active' if active_tab == 'coach' else '' }}"
+         onclick="switchTab('coach')" href="/console?tab=coach">
+        <i class="nav-icon fas fa-running"></i>
+        <span>Huấn luyện</span>
+      </a>
       <a class="nav-item-link {{ 'active' if active_tab == 'setup' else '' }}"
          onclick="switchTab('setup')" href="/console?tab=setup">
         <i class="nav-icon fas fa-cog"></i>
-        <span>Setup</span>
-        <span id="setup-incomplete-dot" class="badge bg-danger ms-1" style="display:none;">!</span>
+        <span>Kết nối Garmin</span>
       </a>
       <a class="nav-item-link {{ 'active' if active_tab == 'settings' else '' }}"
          onclick="switchTab('settings')" href="/console?tab=settings">
@@ -316,7 +320,8 @@
         {% elif active_tab == 'training' %}🏃‍♂️ Training Log
         {% elif active_tab == 'memory' %}🧠 AI Memory
         {% elif active_tab == 'testing' %}🧪 Testing
-        {% elif active_tab == 'setup' %}⚙️ Setup
+        {% elif active_tab == 'coach' %}🏃 Huấn luyện
+        {% elif active_tab == 'setup' %}⌚ Kết nối Garmin
         {% elif active_tab == 'settings' %}⚙️ Settings
         {% elif active_tab == 'news' %}📰 News Agent
         {% elif active_tab == 'logging' %}📋 Log Levels
@@ -324,9 +329,10 @@
         {% endif %}
       </div>
       <div class="topbar-meta">
-        <span class="badge-goal">🎯 {{ config.get('current_goal', 'Sub 1:45 HM') }}</span>
-        {% if config.get('race_date') %}
-        <span class="badge-race">📅 Race: {{ config.get('race_date') }}</span>
+        {% if target_race %}
+        <a href="/console?tab=coach" class="badge-goal text-decoration-none">🎯 {{ target_race.name }}, {{ target_race.date[8:] }}/{{ target_race.date[5:7] }}</a>
+        {% else %}
+        <a href="/console?tab=coach" class="badge-goal text-decoration-none">Chưa có giải sắp tới</a>
         {% endif %}
       </div>
     </div>
@@ -358,8 +364,7 @@
               </div>
               <div class="gauge-labels"><span>Under</span><span>Sweet Spot</span><span>Over</span><span>⚠️</span></div>
               <div class="mt-3 small">
-                <span class="me-3">🔵 Acute: <b>{{ loads.acute_load_7d }}</b></span>
-                <span>🟠 Chronic/wk: <b>{{ (loads.chronic_load_28d / 4) | round(1) }}</b></span>
+                <span class="text-muted">TRIMP trong app: 7 ngày <b>{{ loads.acute_load_7d }}</b>, trung bình tuần <b>{{ (loads.chronic_load_28d / 4) | round(1) }}</b></span>
               </div>
             </div>
           </div>
@@ -452,7 +457,7 @@
                 <tr>
                   <td colspan="6" class="text-center text-muted py-5">
                     <i class="fas fa-running fa-2x mb-2 d-block opacity-25"></i>
-                    No activities yet. Sync Strava to get started.
+                    No activities yet. Bài chạy sẽ hiện sau lần đồng bộ tới.
                   </td>
                 </tr>
                 {% endif %}
@@ -823,102 +828,13 @@
         {% endif %}
       </div>
 
+      <!-- ====== TAB: COACH ====== -->
+      <div class="tab-pane {{ 'active' if active_tab == 'coach' else '' }}" id="tab-coach">
+        {% include "_coach_tab.html" %}
+      </div>
+
       <!-- ====== TAB: SETUP ====== -->
       <div class="tab-pane {{ 'active' if active_tab == 'setup' else '' }}" id="tab-setup">
-
-        <!-- Section A: Coaching Profile -->
-        <div class="stat-card mb-3">
-          <div class="form-section-header"><i class="fas fa-running me-2"></i>Hồ Sơ Tập Luyện</div>
-
-          <div class="row g-3" id="coachingForm">
-            <!-- Race Distance -->
-            <div class="col-md-6">
-              <label class="form-label fw-semibold small">Cự Ly Đua</label>
-              <div class="input-group">
-                <select class="form-select" id="race_distance_select" onchange="handleRaceDistanceChange()">
-                  <option value="">Chọn cự ly...</option>
-                  <option value="5">5K (5km)</option>
-                  <option value="10">10K (10km)</option>
-                  <option value="21.1">Half Marathon (21.1km)</option>
-                  <option value="42.2">Marathon (42.2km)</option>
-                  <option value="custom">Tùy chỉnh...</option>
-                </select>
-              </div>
-              <input type="number" class="form-control mt-2" id="race_distance_custom"
-                     min="1" max="200" step="0.1" placeholder="Nhập km..."
-                     style="display:none;" onchange="validateRaceDistance()">
-              <div class="text-danger small mt-1" id="race_distance_error"></div>
-            </div>
-
-            <!-- Race Date -->
-            <div class="col-md-6">
-              <label class="form-label fw-semibold small">Ngày Đua</label>
-              <input type="date" class="form-control" id="race_date" onchange="validateRaceDate()">
-              <div class="text-danger small mt-1" id="race_date_error"></div>
-            </div>
-
-            <!-- Target Finish Time -->
-            <div class="col-md-6">
-              <label class="form-label fw-semibold small">Thời Gian Dự Kiến</label>
-              <input type="text" class="form-control" id="race_target_time"
-                     placeholder="H:MM hoặc phút (ví dụ: 1:45 hoặc 105)" onchange="validateTargetTime()">
-              <div class="form-text small text-muted">1:45 = 1 giờ 45 phút, hoặc 105 = 105 phút</div>
-              <div class="text-danger small mt-1" id="race_target_time_error"></div>
-            </div>
-
-            <!-- Current Weekly KM -->
-            <div class="col-md-6">
-              <label class="form-label fw-semibold small">Km Chạy Hiện Tại/Tuần</label>
-              <input type="number" class="form-control" id="current_weekly_km"
-                     min="0" max="200" step="0.5" onchange="validateWeeklyKm()">
-              <div class="text-danger small mt-1" id="current_weekly_km_error"></div>
-            </div>
-
-            <!-- Training Days Per Week -->
-            <div class="col-md-12">
-              <label class="form-label fw-semibold small">Số Ngày Tập Luyện/Tuần:
-                <span id="trainingDaysValue" style="color:#4299e1;font-weight:700;">3</span>
-              </label>
-              <input type="range" class="form-range" id="training_days_per_week"
-                     min="3" max="6" value="3" onchange="updateTrainingDaysLabel()">
-              <div class="small text-muted">3 = Nhẹ nhàng, 6 = Nâng cao</div>
-            </div>
-
-            <!-- Preferred Rest Days -->
-            <div class="col-md-12">
-              <label class="form-label fw-semibold small">Những Ngày Nghỉ Ưa Thích</label>
-              <div class="row g-2">
-                {% set rest_days_labels = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'] %}
-                {% set rest_days_values = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] %}
-                {% for i in range(7) %}
-                <div class="col-6 col-md-3">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="rest_day_{{ rest_days_values[i] }}"
-                           value="{{ rest_days_values[i] }}">
-                    <label class="form-check-label small" for="rest_day_{{ rest_days_values[i] }}">
-                      {{ rest_days_labels[i] }}
-                    </label>
-                  </div>
-                </div>
-                {% endfor %}
-              </div>
-              <div class="text-danger small mt-1" id="rest_days_error"></div>
-            </div>
-          </div>
-
-          <!-- Success/Error Messages -->
-          <div id="coachingSuccessAlert" class="alert alert-success mt-3" style="display:none;">
-            <i class="fas fa-check-circle me-2"></i><span id="coachingSuccessMsg">Đã lưu hồ sơ tập luyện!</span>
-          </div>
-          <div id="coachingErrorAlert" class="alert alert-danger mt-3" style="display:none;">
-            <i class="fas fa-exclamation-circle me-2"></i><span id="coachingErrorMsg">Lỗi</span>
-          </div>
-
-          <!-- Save Button -->
-          <button type="button" class="btn btn-primary btn-lg px-5 shadow-sm mt-4" onclick="saveCoachingProfile()">
-            <i class="fas fa-save me-2"></i>Lưu Hồ Sơ Tập Luyện
-          </button>
-        </div>
 
         <!-- Section B: Garmin Connect -->
         <div class="stat-card mb-3">
@@ -950,29 +866,7 @@
             </div>
           </div>
 
-          <!-- Enable Sync Checkbox -->
-          <div class="form-check form-switch mb-3">
-            <input class="form-check-input" type="checkbox" id="garmin_enabled">
-            <label class="form-check-label fw-semibold small" for="garmin_enabled">
-              🟢 Bật đồng bộ Garmin
-            </label>
-          </div>
-
-          <!-- Last Sync & Next Sync -->
-          <div class="row g-3 mb-3">
-            <div class="col-md-6">
-              <div class="small text-muted">
-                <span class="fw-semibold">Đồng bộ lần cuối:</span>
-                <span id="garmin_last_sync">Chưa sync</span>
-              </div>
-            </div>
-            <div class="col-md-6">
-              <div class="small text-muted">
-                <span class="fw-semibold">Lần tiếp theo:</span>
-                <span id="garmin_next_sync">05:45 sáng hàng ngày</span>
-              </div>
-            </div>
-          </div>
+          <p class="small text-muted">Bật, tắt và đồng bộ ngay ở tab <a href="/console?tab=coach">Huấn luyện</a>.</p>
 
           <!-- Success/Error Messages -->
           <div id="garminSuccessAlert" class="alert alert-success mt-3" style="display:none;">
@@ -1037,86 +931,53 @@
 
       <!-- ====== TAB: SETTINGS ====== -->
       <div class="tab-pane {{ 'active' if active_tab == 'settings' else '' }}" id="tab-settings">
+        {% if settings_conflicts %}
+        <div class="alert alert-warning" role="status">Chưa lưu: {{ settings_conflicts|join(', ') }}. Các mục này vừa được đổi ở nơi khác, trang đang hiện giá trị mới nhất. Những thay đổi còn lại đã lưu.</div>
+        {% elif settings_saved %}
+        <div class="alert alert-success" role="status">Đã lưu cài đặt.</div>
+        {% endif %}
         <form action="/console/save" method="post">
+          <input type="hidden" name="loaded_json" value="{{ settings_loaded|tojson|forceescape }}">
 
           <!-- AI Persona -->
           <div class="stat-card mb-3">
-            <div class="form-section-header"><i class="fas fa-robot me-2"></i>AI Persona</div>
+            <div class="form-section-header"><i class="fas fa-robot me-2"></i>Tính cách coach</div>
+            <p class="small text-muted">Giải, mục tiêu và thông số cơ thể nằm ở tab <a href="/console?tab=coach">Huấn luyện</a>.</p>
             <div class="row g-3">
               <div class="col-12">
-                <label class="form-label fw-semibold small">System Instruction <span class="text-muted fw-normal">(Coach personality)</span></label>
-                <textarea class="form-control" name="system_instruction" rows="3">{{ config.get('system_instruction', '') }}</textarea>
+                <label class="form-label fw-semibold small">Coach nói chuyện và suy nghĩ thế nào</label>
+                <textarea class="form-control" name="system_instruction" rows="8">{{ config.get('system_instruction', '') }}</textarea>
               </div>
               <div class="col-12">
-                <label class="form-label fw-semibold small">User Profile</label>
+                <label class="form-label fw-semibold small">Giới thiệu về bạn</label>
                 <textarea class="form-control" name="user_profile" rows="3">{{ config.get('user_profile', '') }}</textarea>
-              </div>
-            </div>
-          </div>
-
-          <!-- Sports Science -->
-          <div class="stat-card mb-3">
-            <div class="form-section-header"><i class="fas fa-heartbeat me-2"></i>Sports Science & Goals</div>
-            <div class="row g-3">
-              <div class="col-md-2">
-                <label class="form-label fw-semibold small">Max HR (bpm)</label>
-                <input type="number" class="form-control" name="max_hr" value="{{ config.get('max_hr', 185) }}">
-              </div>
-              <div class="col-md-2">
-                <label class="form-label fw-semibold small">Rest HR (bpm)</label>
-                <input type="number" class="form-control" name="rest_hr" value="{{ config.get('rest_hr', 55) }}">
-              </div>
-              <div class="col-md-2">
-                <label class="form-label fw-semibold small">Gender</label>
-                <select class="form-select" name="gender">
-                  <option value="male" {{ 'selected' if config.get('gender','male')=='male' else '' }}>Male</option>
-                  <option value="female" {{ 'selected' if config.get('gender')=='female' else '' }}>Female</option>
-                </select>
-              </div>
-              <div class="col-md-2">
-                <label class="form-label fw-semibold small">Race Distance (km)</label>
-                <input type="number" step="0.1" class="form-control" name="race_distance_km" value="{{ config.get('race_distance_km', 21.1) }}">
-              </div>
-              <div class="col-md-2">
-                <label class="form-label fw-semibold small">Race Date</label>
-                <input type="date" class="form-control" name="race_date" value="{{ config.get('race_date', '') }}">
-              </div>
-              <div class="col-md-2">
-                <label class="form-label fw-semibold small">Threshold Pace <span class="text-muted">(sec/km)</span></label>
-                <input type="number" class="form-control" name="threshold_pace_per_km"
-                       value="{{ config.get('threshold_pace_per_km', 0) }}"
-                       placeholder="e.g. 310">
-                <div class="form-text">310 = 5:10/km</div>
-              </div>
-              <div class="col-md-6">
-                <label class="form-label fw-semibold small">Current Goal</label>
-                <input type="text" class="form-control" name="current_goal" value="{{ config.get('current_goal', 'Sub 1:45 HM') }}">
               </div>
             </div>
           </div>
 
           <!-- Scheduler -->
           <div class="stat-card mb-3">
-            <div class="form-section-header"><i class="fas fa-clock me-2"></i>Task Scheduler</div>
+            <div class="form-section-header"><i class="fas fa-clock me-2"></i>Lịch chạy tự động</div>
             <div class="row g-3">
               <div class="col-md-3">
-                <label class="form-label fw-semibold small">☀️ Morning Briefing</label>
+                <label class="form-label fw-semibold small">Briefing sáng, sớm nhất</label>
                 <input type="time" class="form-control" name="briefing_time"
-                       value="{{ config.get('scheduler', {}).get('briefing_time', '06:00') }}">
+                       value="{{ config.get('scheduler', {}).get('briefing_time', '05:00') }}">
+                <div class="form-text">Gửi khi đồng hồ đã có giấc ngủ, trễ nhất sau giờ này 90 phút.</div>
               </div>
               <div class="col-md-3">
-                <label class="form-label fw-semibold small">💾 Backup Time</label>
+                <label class="form-label fw-semibold small">Sao lưu</label>
                 <input type="time" class="form-control" name="backup_time"
                        value="{{ config.get('scheduler', {}).get('backup_time', '02:00') }}">
               </div>
               <div class="col-md-3">
-                <label class="form-label fw-semibold small">🔄 Auto-Sync Hours</label>
+                <label class="form-label fw-semibold small">Đồng bộ bài chạy, các giờ</label>
                 <input type="text" class="form-control" name="harvest_hours"
                        value="{{ config.get('scheduler', {}).get('harvest_hours', '0,6,12,18') }}"
                        placeholder="0,6,12,18">
               </div>
               <div class="col-md-3">
-                <label class="form-label fw-semibold small">⏱️ Sync Minute</label>
+                <label class="form-label fw-semibold small">Phút đồng bộ</label>
                 <input type="number" class="form-control" name="harvest_minute"
                        value="{{ config.get('scheduler', {}).get('harvest_minute', '15') }}"
                        min="0" max="59">
@@ -1124,24 +985,24 @@
             </div>
           </div>
 
-          <!-- Strava Analysis Architecture -->
+          <!-- Run analysis -->
           <div class="stat-card mb-3">
-            <div class="form-section-header"><i class="fas fa-magic me-2"></i>Strava Analysis Architecture</div>
+            <div class="form-section-header"><i class="fas fa-magic me-2"></i>Phân tích sau mỗi bài chạy</div>
             <div class="row g-3">
               <div class="col-md-6">
-                <label class="form-label fw-semibold small">1. Task Description</label>
+                <label class="form-label fw-semibold small">1. Nhiệm vụ</label>
                 <textarea class="form-control" name="task_description" rows="5">{{ config.get('task_description', '') }}</textarea>
               </div>
               <div class="col-md-6">
-                <label class="form-label fw-semibold small">2. Analysis Requirements</label>
+                <label class="form-label fw-semibold small">2. Yêu cầu phân tích</label>
                 <textarea class="form-control" name="analysis_requirements" rows="5">{{ config.get('analysis_requirements', '') }}</textarea>
               </div>
               <div class="col-md-6">
-                <label class="form-label fw-semibold small">3. Report Structure</label>
+                <label class="form-label fw-semibold small">3. Cấu trúc báo cáo</label>
                 <textarea class="form-control" name="report_structure" rows="5">{{ config.get('report_structure', '') }}</textarea>
               </div>
               <div class="col-md-6">
-                <label class="form-label fw-semibold small">4. Output Format Rules</label>
+                <label class="form-label fw-semibold small">4. Quy tắc trình bày</label>
                 <textarea class="form-control" name="output_format" rows="5">{{ config.get('output_format', '') }}</textarea>
               </div>
             </div>
@@ -1149,7 +1010,7 @@
 
           <!-- Notifications & System -->
           <div class="stat-card mb-3">
-            <div class="form-section-header"><i class="fas fa-cog me-2"></i>System & Notifications</div>
+            <div class="form-section-header"><i class="fas fa-cog me-2"></i>Model và thông báo</div>
             <div class="row g-3 align-items-end">
               <div class="col-md-5">
                 <label class="form-label fw-semibold small"><i class="fas fa-robot me-1"></i>AI Model</label>
@@ -1169,19 +1030,14 @@
                 <div class="form-check form-switch">
                   <input class="form-check-input" type="checkbox" name="email_enabled" id="emailEnabled"
                          {{ 'checked' if config.get('email_config', {}).get('enabled') else '' }}>
-                  <label class="form-check-label small fw-semibold" for="emailEnabled">📧 Email Notifications</label>
-                </div>
-                <div class="form-check form-switch">
-                  <input class="form-check-input" type="checkbox" name="debug_mode" id="debugMode"
-                         {{ 'checked' if config.get('debug_mode') else '' }}>
-                  <label class="form-check-label small fw-semibold text-warning" for="debugMode">🐞 Deep Debug Logging</label>
+                  <label class="form-check-label small fw-semibold" for="emailEnabled">Gửi báo cáo qua email</label>
                 </div>
               </div>
             </div>
           </div>
 
           <button type="submit" class="btn btn-primary btn-lg px-5 shadow-sm">
-            <i class="fas fa-save me-2"></i>Save Configuration
+            <i class="fas fa-save me-2"></i>Lưu cài đặt
           </button>
         </form>
       </div>
@@ -1416,7 +1272,8 @@
       training: '🏃‍♂️ Training Log',
       memory:   '🧠 AI Memory',
       testing:  '🧪 Testing',
-      setup:    '⚙️ Setup',
+      coach:    '🏃 Huấn luyện',
+      setup:    '⌚ Kết nối Garmin',
       settings: '⚙️ Settings',
       news:     '📰 News Agent',
       logging:  '📋 Log Levels',
@@ -1640,58 +1497,6 @@
       }
       const data = await res.json();
 
-      // Pre-fill coaching profile
-      const c = data.coaching || {};
-      if (c.race_distance_km) {
-        const distVal = String(c.race_distance_km);
-        const select = document.getElementById('race_distance_select');
-        const customInput = document.getElementById('race_distance_custom');
-
-        if (['5', '10', '21.1', '42.2'].includes(distVal)) {
-          select.value = distVal;
-          customInput.style.display = 'none';
-        } else {
-          select.value = 'custom';
-          customInput.value = c.race_distance_km;
-          customInput.style.display = 'block';
-        }
-      }
-
-      if (c.race_date) {
-        document.getElementById('race_date').value = c.race_date;
-      }
-
-      if (c.race_target_time_min) {
-        const minutes = parseInt(c.race_target_time_min);
-        const hours = Math.floor(minutes / 60);
-        const mins = minutes % 60;
-        document.getElementById('race_target_time').value =
-          hours > 0 ? `${hours}:${String(mins).padStart(2, '0')}` : String(minutes);
-      }
-
-      if (c.current_weekly_km) {
-        document.getElementById('current_weekly_km').value = c.current_weekly_km;
-      }
-
-      if (c.training_days_per_week) {
-        const slider = document.getElementById('training_days_per_week');
-        slider.value = c.training_days_per_week;
-        updateTrainingDaysLabel();
-      }
-
-      if (c.preferred_rest_days && Array.isArray(c.preferred_rest_days)) {
-        c.preferred_rest_days.forEach(day => {
-          const checkbox = document.getElementById(`rest_day_${day}`);
-          if (checkbox) checkbox.checked = true;
-        });
-      }
-
-      // Show/hide incomplete dot in nav
-      const dot = document.getElementById('setup-incomplete-dot');
-      if (dot) {
-        dot.style.display = c.is_complete ? 'none' : 'inline';
-      }
-
       // Pre-fill Garmin status
       const g = data.garmin || {};
       updateGarminStatus(g);
@@ -1702,172 +1507,11 @@
     }
   }
 
-  // Update training days label
-  function updateTrainingDaysLabel() {
-    const slider = document.getElementById('training_days_per_week');
-    const label = document.getElementById('trainingDaysValue');
-    if (label) label.textContent = slider.value;
-  }
-
-  // Handle race distance dropdown change
-  function handleRaceDistanceChange() {
-    const select = document.getElementById('race_distance_select');
-    const customInput = document.getElementById('race_distance_custom');
-    if (select.value === 'custom') {
-      customInput.style.display = 'block';
-      customInput.focus();
-    } else {
-      customInput.style.display = 'none';
-    }
-    clearError('race_distance_error');
-  }
-
-  // Validate functions (clear error on user change)
-  function validateRaceDistance() {
-    clearError('race_distance_error');
-  }
-
-  function validateRaceDate() {
-    clearError('race_date_error');
-  }
-
-  function validateTargetTime() {
-    clearError('race_target_time_error');
-  }
-
-  function validateWeeklyKm() {
-    clearError('current_weekly_km_error');
-  }
-
-  // Clear error message
-  function clearError(elementId) {
-    const el = document.getElementById(elementId);
-    if (el) el.textContent = '';
-  }
-
-  // Save coaching profile
-  async function saveCoachingProfile() {
-    // Clear all errors
-    document.querySelectorAll('[id$="_error"]').forEach(el => el.textContent = '');
-    document.getElementById('coachingSuccessAlert').style.display = 'none';
-    document.getElementById('coachingErrorAlert').style.display = 'none';
-
-    // Validate and gather data
-    const select = document.getElementById('race_distance_select');
-    const customInput = document.getElementById('race_distance_custom');
-    let race_distance_km = null;
-
-    if (select.value === 'custom') {
-      const val = parseFloat(customInput.value);
-      if (!val || val <= 0 || val > 200) {
-        document.getElementById('race_distance_error').textContent = 'Vui lòng nhập cự ly hợp lệ (1–200 km)';
-        return;
-      }
-      race_distance_km = val;
-    } else if (select.value) {
-      race_distance_km = parseFloat(select.value);
-    }
-
-    const race_date = document.getElementById('race_date').value;
-    if (!race_date) {
-      document.getElementById('race_date_error').textContent = 'Vui lòng chọn ngày đua';
-      return;
-    }
-
-    // Validate race date is at least 28 days in future
-    const raceDate = new Date(race_date);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const minDate = new Date(today);
-    minDate.setDate(minDate.getDate() + 28);
-    if (raceDate < minDate) {
-      document.getElementById('race_date_error').textContent = 'Ngày đua phải cách hôm nay ít nhất 28 ngày';
-      return;
-    }
-
-    const target_time_str = document.getElementById('race_target_time').value.trim();
-    let race_target_time_min = null;
-    if (target_time_str) {
-      if (target_time_str.includes(':')) {
-        const [h, m] = target_time_str.split(':');
-        const hh = parseInt(h) || 0;
-        const mm = parseInt(m) || 0;
-        race_target_time_min = hh * 60 + mm;
-      } else {
-        race_target_time_min = parseInt(target_time_str);
-      }
-      if (!race_target_time_min || race_target_time_min <= 0) {
-        document.getElementById('race_target_time_error').textContent = 'Định dạng không hợp lệ';
-        return;
-      }
-    }
-
-    const current_weekly_km = parseFloat(document.getElementById('current_weekly_km').value) || null;
-    if (current_weekly_km && (current_weekly_km < 0 || current_weekly_km > 200)) {
-      document.getElementById('current_weekly_km_error').textContent = 'Vui lòng nhập giá trị hợp lệ (0–200)';
-      return;
-    }
-
-    const training_days_per_week = parseInt(document.getElementById('training_days_per_week').value) || 3;
-
-    const preferred_rest_days = [];
-    document.querySelectorAll('input[id^="rest_day_"]:checked').forEach(cb => {
-      const day = cb.value;
-      if (day) preferred_rest_days.push(day);
-    });
-
-    // Prepare payload
-    const payload = {
-      race_distance_km,
-      race_date,
-      race_target_time_min,
-      current_weekly_km,
-      training_days_per_week,
-      preferred_rest_days
-    };
-
-    // POST to /console/setup/coaching
-    try {
-      const res = await fetch('/console/setup/coaching', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        document.getElementById('coachingSuccessAlert').style.display = 'block';
-        document.getElementById('coachingSuccessMsg').textContent = data.message || 'Đã lưu hồ sơ tập luyện!';
-        // Reload form to show saved values
-        loadSetupState();
-        // Hide success message after 5s
-        setTimeout(() => {
-          document.getElementById('coachingSuccessAlert').style.display = 'none';
-        }, 5000);
-      } else {
-        // Show field errors
-        if (data.errors && typeof data.errors === 'object') {
-          Object.entries(data.errors).forEach(([field, msg]) => {
-            const errorEl = document.getElementById(`${field}_error`);
-            if (errorEl) errorEl.textContent = msg;
-          });
-        }
-        throw new Error(data.message || 'Lưu thất bại');
-      }
-    } catch (error) {
-      document.getElementById('coachingErrorAlert').style.display = 'block';
-      document.getElementById('coachingErrorMsg').textContent = error.message || 'Đã xảy ra lỗi';
-    }
-  }
-
   // Update Garmin status badge and fields
   function updateGarminStatus(garminData) {
     const badge = document.getElementById('garminStatusBadge');
     const emailInput = document.getElementById('garmin_email');
     const passwordInput = document.getElementById('garmin_password');
-    const enabledCheckbox = document.getElementById('garmin_enabled');
-    const lastSyncEl = document.getElementById('garmin_last_sync');
     const reauthBtn = document.getElementById('garminReauthBtn');
 
     if (!badge) return;
@@ -1889,9 +1533,6 @@
         </div>
       `;
       hasCredentials = true;
-      if (garminData.last_sync) {
-        lastSyncEl.textContent = garminData.last_sync;
-      }
     } else if (circuitOpen) {
       badgeHtml = `
         <div class="alert alert-warning" role="alert" style="margin:0 0 16px 0;">
@@ -1924,10 +1565,6 @@
     // Populate fields if credentials exist
     if (garminData.email) {
       emailInput.value = garminData.email;
-    }
-
-    if (garminData.enabled !== undefined) {
-      enabledCheckbox.checked = garminData.enabled;
     }
 
     // Show reauth button only if credentials exist
@@ -1969,7 +1606,7 @@
         body: JSON.stringify({
           email,
           password,
-          enabled: document.getElementById('garmin_enabled').checked
+          enabled: true
         })
       });
 
