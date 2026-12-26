@@ -21,6 +21,7 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date | Module |
 |----|------|-------|----------|----------|------|--------|
+| [ISS-035](#iss-035--run-reports-state-a-wrong-distance-and-heart-rate) | bug | Run reports state a wrong distance and heart rate | High | AI | 2026-12-26 | Coach, Runalyze |
 | [ISS-034](#iss-034--console-and-chat-keep-separate-race-settings) | bug | Console and chat keep separate race settings | High | U+AI | 2026-12-26 | Console, coach |
 | [ISS-033](#iss-033--long-term-memory-broken-by-tokenizers-10) | bug | Long-term memory broken by tokenizers 1.0 | High | AI | 2026-12-26 | Dependencies, RAG memory |
 | [ISS-032](#iss-032--coach-dyno-ignores-the-garmin-plan) | feature | Coach Dyno follows the Garmin plan and recovery data | High | U+AI | 2026-12-26 | Coach, Garmin, scheduler |
@@ -648,3 +649,10 @@ Goals saved in the console never reached the coach, deleted race dates came back
 earlier overwrote newer chat changes. Some fields had no effect, and LTHR, FTP and zones were hidden.
 The run report also had no upcoming schedule, so it invented the next workout.
 See [the design](features/coach-console.md).
+
+### ISS-035 — Run reports state a wrong distance and heart rate
+
+Runalyze returns laps of any length, but the prompt listed them as "Km 1, Km 2" and gave no totals.
+The model counted laps and guessed the average: a 5.01 km run at 143 bpm was reported as 7.0 km at
+153 to 165 bpm. Stored data was correct. The prompt now starts with the activity totals and names laps
+as laps, and paces read as minutes and seconds.
