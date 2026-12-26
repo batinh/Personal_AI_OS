@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 from app.core.database import (
     get_setup_session,
@@ -6,7 +7,8 @@ from app.core.database import (
     complete_setup_session,
     abandon_stale_setup_sessions,
 )
-from app.core.config import load_config, save_config
+from app.core.config import update_config
+from app.core.races import build_race, set_main_race, upcoming_races
 from app.core.logging_conf import get_module_logger
 from app.agents.coach.setup_validators import (
     validate_distance,
@@ -227,27 +229,31 @@ def advance_setup(user_id: str, user_reply: str) -> str:
 
 
 def finalize_setup(user_id: str, collected_data: dict) -> None:
-    """Write collected data to config.json and mark session completed."""
-    config = load_config()
-    config["race_date"] = collected_data.get("race_date", config.get("race_date", ""))
-    config["race_distance_km"] = collected_data.get(
-        "race_distance_km", config.get("race_distance_km", 21.1)
-    )
-    config["race_target_time_min"] = collected_data.get(
-        "race_target_time_min", config.get("race_target_time_min")
-    )
-    config.setdefault("setup", {})["current_weekly_km"] = collected_data.get(
-        "current_weekly_km"
-    )
-    config["setup"]["training_days_per_week"] = collected_data.get(
-        "training_days_per_week"
-    )
-    config["setup"]["preferred_rest_days"] = collected_data.get(
-        "preferred_rest_days", []
-    )
-    save_config(config)
+    """Save the wizard's answers: the main race on the calendar, habits in setup."""
+    today = date.today()
+    race_date = collected_data["race_date"]
+
+    def apply(config: dict) -> dict:
+        known = {r["date"]: r["name"] for r in upcoming_races(config, today)}
+        race = build_race(
+            known.get(race_date, ""),
+            race_date,
+            collected_data["race_distance_km"],
+            "A",
+            collected_data.get("race_target_time_min"),
+            today,
+        )
+        habits = {
+            "current_weekly_km": collected_data.get("current_weekly_km"),
+            "training_days_per_week": collected_data.get("training_days_per_week"),
+            "preferred_rest_days": collected_data.get("preferred_rest_days", []),
+        }
+        setup = {**(config.get("setup") or {}), **habits}
+        return {**set_main_race(config, race, today), "setup": setup}
+
+    update_config(apply)
     complete_setup_session(user_id)
-    logger.info(f"[SETUP] Finalized setup for user {user_id}: {collected_data}")
+    logger.info(f"[SETUP] Finalized setup for user {user_id}")
 
 
 def expire_stale_weekly_plans_range(user_id: str, before_date: str) -> None:

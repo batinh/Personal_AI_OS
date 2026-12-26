@@ -539,6 +539,29 @@ _RETRYABLE_ERRORS = (
 )
 
 
+_WEEKDAY_NAMES = (
+    "thứ Hai",
+    "thứ Ba",
+    "thứ Tư",
+    "thứ Năm",
+    "thứ Sáu",
+    "thứ Bảy",
+    "Chủ Nhật",
+)
+
+
+def describe_habits(config: dict) -> str:
+    """The athlete's usual week, as a preference the coach should respect."""
+    setup = config.get("setup") or {}
+    parts = []
+    if setup.get("training_days_per_week"):
+        parts.append(f"khoảng {setup['training_days_per_week']} buổi mỗi tuần")
+    rest = [_WEEKDAY_NAMES[d] for d in setup.get("preferred_rest_days") or []]
+    if rest:
+        parts.append(f"thích nghỉ {', '.join(rest)}")
+    return "; ".join(parts)
+
+
 def build_hr_zones(config: dict) -> tuple[str, str]:
     """Heart rate zone table and its label. The watch's own zones come first."""
     floors = config.get("garmin_hr_zone_floors")

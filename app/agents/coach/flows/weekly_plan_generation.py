@@ -31,7 +31,7 @@ from app.agents.coach.runalyze_context import (
 )
 from app.agents.coach.schemas import WeeklyPlanResult, WorkoutDay
 from app.agents.coach.volume import suggest_weekly_volume
-from app.agents.coach.utils import build_agent_context
+from app.agents.coach.utils import build_agent_context, describe_habits
 from app.agents._prompt_telemetry import log_prompt_metrics
 
 logger = get_module_logger("weekly_plan_gen")
@@ -207,8 +207,6 @@ def _build_weekly_plan_prompt(config: dict, context: dict) -> str:
         if context.get("recovery_week_due")
         else ""
     )
-    setup = config.get("setup") or {}
-
     return f"""
 Bạn là HLV chạy bộ đang xếp tuần tập cho một người cụ thể, không phải máy áp công thức.
 Tuần bắt đầu {week_start}. Hôm nay là {date.today().isoformat()}.
@@ -245,7 +243,7 @@ Nếu có giáo án gốc: giữ tên bài, cấu trúc và zone của nó, ch�
 
 ## CÁCH XẾP LỊCH
 - Khối lượng tham khảo: khoảng {context.get("guide_km")} km ({context.get("guide_reason", "")}). Đây là điểm xuất phát; lệch đi khi yêu cầu, thể trạng hoặc bài đã chạy cho thấy nên khác, và nói rõ lý do.
-- Thói quen: khoảng {setup.get("training_days_per_week") or "4-5"} buổi mỗi tuần. Giữ nhịp tuần mà VĐV đang chạy thật.
+- Thói quen: {describe_habits(config) or "khoảng 4-5 buổi mỗi tuần"}. Giữ nhịp tuần mà VĐV đang chạy thật.
 - Thường có tối đa {_MAX_QUALITY_PER_WEEK} bài chất lượng, xen ngày nhẹ, có ít nhất một ngày nghỉ. Long Run đặt vào ngày VĐV tiện.
 - Nếu trong tuần có ngày thi đấu, đặt workout_type là "Race" đúng ngày đó.
 - Khi yêu cầu có rủi ro, vẫn tìm phương án gần nhất với điều VĐV muốn và nêu đánh đổi trong recovery_warning. Chỉ không xếp bài nặng khi VĐV đang ốm, đau hoặc chấn thương.

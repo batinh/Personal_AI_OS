@@ -134,7 +134,7 @@ class TestConsoleRoutes(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn("text/html", resp.headers.get("content-type", ""))
 
-    @patch("app.routers.console.save_config")
+    @patch("app.routers.console.update_config")
     @patch("app.routers.console.reload_scheduler")
     @patch("app.routers.console.load_config", return_value=_STUB_CONFIG)
     def test_save_persists_config_and_reloads_scheduler(

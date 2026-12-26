@@ -33,8 +33,7 @@ def _patch_db(monkeypatch):
     monkeypatch.setattr(sf, "upsert_setup_session", _upsert)
     monkeypatch.setattr(sf, "complete_setup_session", _complete)
     monkeypatch.setattr(sf, "abandon_stale_setup_sessions", _abandon)
-    monkeypatch.setattr(sf, "save_config", lambda cfg: None)
-    monkeypatch.setattr(sf, "load_config", lambda: {})
+    monkeypatch.setattr(sf, "update_config", lambda change: change({}))
     yield sessions
 
 

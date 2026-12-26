@@ -18,8 +18,8 @@ from app.core import plan_store
 from app.core.config import load_config, update_config
 from app.core.logging_conf import get_module_logger
 from app.core.races import (
-    PRIORITIES,
     add_race,
+    build_race,
     describe_race,
     drop_race,
     format_countdown,
@@ -30,8 +30,6 @@ from app.core.user_context import get_primary_user_id
 
 logger = get_module_logger("coach")
 
-MIN_RACE_KM = 1.0
-MAX_RACE_KM = 200.0
 KEEP_GOAL_TIME = -1
 
 
@@ -55,36 +53,18 @@ def save_race(
     Never invent a goal time. To move a race, save the new date, then remove the old one.
     """
     today = date.today()
-    race_day = parse_race_date(race_date)
-    if race_day is None:
-        return "❌ Chưa lưu: ngày giải phải có dạng YYYY-MM-DD."
-    if race_day < today:
-        return f"❌ Chưa lưu: {race_date} đã qua. Hỏi lại VĐV năm thi đấu."
-    if not MIN_RACE_KM <= float(distance_km) <= MAX_RACE_KM:
-        return "❌ Chưa lưu: cự ly phải từ 1 đến 200 km."
-    if priority.upper() not in PRIORITIES:
-        return "❌ Chưa lưu: mức ưu tiên phải là A, B hoặc C."
-
     previous = next(
-        (
-            r
-            for r in upcoming_races(load_config(), today)
-            if r["date"] == race_day.isoformat()
-        ),
-        {},
+        (r for r in upcoming_races(load_config(), today) if r["date"] == race_date), {}
     )
     goal_time = (
         previous.get("target_time_min")
         if target_time_min < 0
         else int(target_time_min) or None
     )
-    race = {
-        "name": name.strip() or "Giải chạy",
-        "date": race_day.isoformat(),
-        "distance_km": float(distance_km),
-        "target_time_min": goal_time,
-        "priority": priority.upper(),
-    }
+    try:
+        race = build_race(name, race_date, distance_km, priority, goal_time, today)
+    except ValueError as e:
+        return f"❌ Chưa lưu: {e}. Hỏi lại VĐV nếu cần."
     saved = update_config(lambda config: add_race(config, race, today))
     record_receipt(html.escape(describe_race(race)))
     logger.info("[TOOL-USE] Race saved for %s", race["date"])

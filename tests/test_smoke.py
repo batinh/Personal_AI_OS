@@ -272,6 +272,13 @@ class TestGarminCoachPlanningImports(unittest.TestCase):
         from app.core.plan_store import swap_days, track_changes  # noqa: F401
         from app.services.scheduler import task_briefing_when_awake  # noqa: F401
 
+    def test_coach_console_importable(self):
+        from app.agents.coach.garmin_client import is_garmin_enabled  # noqa: F401
+        from app.agents.coach.utils import describe_habits  # noqa: F401
+        from app.core.form_merge import merge_form  # noqa: F401
+        from app.core.races import build_race, set_main_race  # noqa: F401
+        from app.routers.coach_console import router  # noqa: F401
+
     def test_schemas_importable(self):
         from app.agents.coach.schemas import WorkoutDay, WeeklyPlanResult  # noqa: F401
 
