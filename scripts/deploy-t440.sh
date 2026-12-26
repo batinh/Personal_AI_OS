@@ -117,6 +117,15 @@ else
     echo -e "  ${RED}FAIL${NC} Scheduler not running"
 fi
 
+# Long-term memory needs the embedding model; /health does not cover it.
+TOTAL=$((TOTAL + 1))
+if docker exec airunningcoach python -c 'from chromadb.utils.embedding_functions import DefaultEmbeddingFunction as E; E()(["ok"])' >/dev/null 2>&1; then
+    echo -e "  ${GREEN}PASS${NC} Long-term memory embeddings"
+    PASS=$((PASS + 1))
+else
+    echo -e "  ${RED}FAIL${NC} Long-term memory embeddings"
+fi
+
 # Docker logs error check (last 50 lines)
 TOTAL=$((TOTAL + 1))
 # grep -c always prints a count (even "0"), so || echo "0" adds a duplicate line.
