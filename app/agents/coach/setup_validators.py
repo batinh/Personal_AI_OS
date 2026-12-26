@@ -91,7 +91,7 @@ def validate_distance(text: str) -> tuple[bool, Optional[float], str]:
 def validate_date(text: str) -> tuple[bool, Optional[str], str]:
     """
     Validate race date. Accepts DD/MM/YYYY or YYYY-MM-DD.
-    Must be at least 4 weeks from today.
+    Must be today or later; the coach adapts the plan to however long is left.
     Returns (ok, date_str_iso, error_msg).
     """
     text = text.strip()
@@ -110,14 +110,11 @@ def validate_date(text: str) -> tuple[bool, Optional[str], str]:
             "Định dạng ngày không đúng. Nhập DD/MM/YYYY, ví dụ: 15/06/2026",
         )
 
-    min_date = date.today().replace(day=date.today().day)
-    from datetime import timedelta
-
-    if parsed < min_date + timedelta(weeks=4):
+    if parsed < date.today():
         return (
             False,
             None,
-            f"Ngày đua phải cách hôm nay ít nhất 4 tuần. Hôm nay là {date.today().strftime('%d/%m/%Y')}",
+            f"Ngày đua đã qua. Hôm nay là {date.today().strftime('%d/%m/%Y')}",
         )
 
     return True, parsed.strftime("%Y-%m-%d"), ""

@@ -19,6 +19,21 @@ _BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DB_PATH = str(_BASE_DIR / "data" / "os_core.db")
 
 
+_WEEKLY_PLANS_DDL = """
+    CREATE TABLE IF NOT EXISTS weekly_plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        week_start_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        ai_output TEXT,
+        rejected_reason TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, week_start_date)
+    )
+"""
+
+
 def get_db_connection():
     """
     Helper function to get a database connection.
@@ -227,6 +242,8 @@ def init_db():
             c.execute(_sql)
         except sqlite3.OperationalError:
             pass  # Column already exists
+
+    c.execute(_WEEKLY_PLANS_DDL)
 
     # 5. [SPRINT A] Table: user_weekly_targets (Ledger Pattern for Weekly Volume)
     c.execute("""
@@ -2140,19 +2157,7 @@ def upsert_weekly_plan(user_id: str, week_start_date: str, ai_output: str) -> in
     """Insert or replace a weekly plan (status='accepted'). Returns the row ID (-1 on error)."""
     try:
         with get_db() as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS weekly_plans (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id TEXT NOT NULL,
-                    week_start_date TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'pending',
-                    ai_output TEXT,
-                    rejected_reason TEXT,
-                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE(user_id, week_start_date)
-                )
-                """)
+            conn.execute(_WEEKLY_PLANS_DDL)
             conn.execute(
                 """
                 INSERT INTO weekly_plans (user_id, week_start_date, status, ai_output)

@@ -390,9 +390,7 @@ async def save_coaching_profile(request: Request, _=Depends(verify_admin)):
 
     date_ok, date_val, date_err = validate_date(str(body.get("race_date", "")))
     if not date_ok:
-        errors["race_date"] = (
-            date_err or "Ngày không hợp lệ hoặc chưa đủ 4 tuần từ hôm nay"
-        )
+        errors["race_date"] = date_err or "Ngày không hợp lệ hoặc đã qua"
 
     km_ok, km_val, km_err = validate_kmweek(str(body.get("current_weekly_km", "")))
     if not km_ok:

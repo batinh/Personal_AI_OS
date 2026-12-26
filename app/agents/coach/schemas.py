@@ -5,7 +5,14 @@ from pydantic import BaseModel, Field
 class WorkoutDay(BaseModel):
     date: str = Field(description="YYYY-MM-DD")
     workout_type: Literal[
-        "Easy", "Tempo", "Interval", "LongRun", "Recovery", "Rest", "CrossTraining"
+        "Easy",
+        "Tempo",
+        "Interval",
+        "LongRun",
+        "Recovery",
+        "Rest",
+        "CrossTraining",
+        "Race",
     ]
     title: str = Field(
         description="Vietnamese workout title, e.g. 'Chạy nhẹ dưỡng sức'"

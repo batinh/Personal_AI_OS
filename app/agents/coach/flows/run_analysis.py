@@ -1,3 +1,4 @@
+from app.core.races import format_countdown
 from app.core.gemini_utils import DEFAULT_MODEL, GEMINI_API_VERSION, GeminiFailure
 from app.core.user_context import get_primary_user_id
 from datetime import datetime
@@ -67,11 +68,7 @@ def analyze_run_with_gemini(
         race_date_str, float(config.get("race_distance_km", 21.1))
     )
     phase_text = f"{phase_info['phase']} | Cycle: {phase_info['microcycle']}"
-    countdown_text = (
-        f"Còn {phase_info['weeks_left']} tuần đến ngày đua."
-        if race_date_str
-        else "Duy trì thể lực."
-    )
+    countdown_text = format_countdown(config, now.date())
 
     loads = get_training_loads(user_id_str)
     acwr_data = calculate_acwr(

@@ -239,6 +239,22 @@ class TestGarminCoachPlanningImports(unittest.TestCase):
             execute_garmin_sync,
         )
 
+    def test_dynamic_coach_importable(self):
+        from app.agents.coach.planning_tools import (  # noqa: F401
+            rebuild_weekly_plan,
+            remove_race,
+            save_race,
+        )
+        from app.agents.coach.receipts import (  # noqa: F401
+            format_receipts,
+            record_receipt,
+            start_receipts,
+            strip_claimed_receipts,
+        )
+        from app.agents.coach.volume import suggest_weekly_volume  # noqa: F401
+        from app.core.config import update_config  # noqa: F401
+        from app.core.races import add_race, drop_race, roll_to_next_race  # noqa: F401
+
     def test_schemas_importable(self):
         from app.agents.coach.schemas import WorkoutDay, WeeklyPlanResult  # noqa: F401
 

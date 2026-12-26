@@ -1,5 +1,6 @@
 # app/agents/coach/tools.py
 
+import html
 import os
 import pytz
 import json
@@ -22,6 +23,7 @@ from app.services.stream_storage import (
     load_activity_stream_from_file,
     get_stream_arrays,
 )
+from app.agents.coach.receipts import record_receipt
 from app.agents.coach.utils import calculate_acwr
 from app.agents.coach.metrics_engine import build_run_metrics_block
 
@@ -30,19 +32,49 @@ from app.core.logging_conf import get_module_logger
 logger = get_module_logger("coach")
 
 
-def update_todays_plan(user_id: str, workout_title: str, description: str) -> str:
+def _save_day(
+    user_id: str,
+    target_date: str,
+    workout_title: str,
+    description: str,
+    workout_type: str,
+    target_distance_km: float,
+) -> str:
+    """Write one day and record a receipt only when the database confirms it."""
+    result = update_daily_plan(
+        str(user_id),
+        target_date,
+        workout_title,
+        description,
+        status="Pending",
+        workout_type=workout_type or None,
+        target_distance_km=target_distance_km if target_distance_km >= 0 else None,
+    )
+    if result.startswith("✅"):
+        record_receipt(f"{target_date}: {html.escape(workout_title)}")
+    return result
+
+
+def update_todays_plan(
+    user_id: str,
+    workout_title: str,
+    description: str,
+    workout_type: str = "",
+    target_distance_km: float = -1.0,
+) -> str:
     """
     [TOOL] Modify, update, or cancel TODAY's training plan (current date only).
     Use when the athlete requests a same-day schedule change or the AI proactively adjusts
     based on readiness, fatigue, or weather.
-    To cancel: pass workout_title='Cancel' and description=''.
+    To cancel: pass workout_title='Nghỉ', workout_type='Rest' and target_distance_km=0.
+    Always pass target_distance_km when the distance changes; -1 keeps the old distance.
     ONLY for today. For any future date use set_workout_plan() instead.
     """
     tz = pytz.timezone(os.getenv("TZ", "Asia/Ho_Chi_Minh"))
     now_str = datetime.now(tz).strftime("%Y-%m-%d")
     logger.info(f"[TOOL-USE] 🤖 AI automatically changed today's plan: {workout_title}")
-    return update_daily_plan(
-        str(user_id), now_str, workout_title, description, status="Pending"
+    return _save_day(
+        user_id, now_str, workout_title, description, workout_type, target_distance_km
     )
 
 
@@ -166,7 +198,12 @@ def get_total_run_stats(user_id: str) -> str:
 
 
 def set_workout_plan(
-    user_id: str, target_date: str, workout_title: str, description: str
+    user_id: str,
+    target_date: str,
+    workout_title: str,
+    description: str,
+    workout_type: str = "",
+    target_distance_km: float = -1.0,
 ) -> str:
     """
     [TOOL] Create or overwrite the training plan for a SPECIFIC FUTURE DATE (YYYY-MM-DD).
@@ -174,10 +211,17 @@ def set_workout_plan(
     named future date. Overwrites any existing plan for that date.
     ONLY for dates other than today. For today's plan use update_todays_plan() instead.
     target_date: ISO date string, e.g. '2026-04-15'. Must not be today's date.
+    workout_type: Easy, Tempo, Interval, LongRun, Recovery, Rest, CrossTraining or Race.
+    Always pass target_distance_km when the distance changes (0 for rest); -1 keeps it.
     """
     logger.info(f"[TOOL-USE] 🤖 AI setting Plan for {target_date}: {workout_title}")
-    return update_daily_plan(
-        str(user_id), target_date, workout_title, description, status="Pending"
+    return _save_day(
+        user_id,
+        target_date,
+        workout_title,
+        description,
+        workout_type,
+        target_distance_km,
     )
 
 
@@ -392,6 +436,8 @@ def save_bulk_workout_plan(user_id: str, plan_json: str) -> str:
             errors.append(result)
 
     summary = f"✅ Đã lưu {saved}/{len(entries)} ngày vào lịch tập."
+    if saved:
+        record_receipt(f"{saved} ngày trong lịch tập")
     if errors:
         summary += f"\n⚠️ {len(errors)} lỗi: " + "; ".join(errors[:3])
     return summary
@@ -425,5 +471,6 @@ def set_actual_weekly_target(
         user_id, week_start_date, standard_target, actual_target_km, reasoning
     )
     if success:
+        record_receipt(f"Mục tiêu tuần {week_start_date}: {actual_target_km:g} km")
         return f"Thành công: Đã chốt target tuần {week_start_date} là {actual_target_km}km."
     return "Thất bại: Lỗi hệ thống khi lưu target."

@@ -12,6 +12,8 @@ across every test file reuse these stubs — zero network, zero disk I/O.
 """
 
 import sys
+import tempfile
+from pathlib import Path
 from unittest.mock import MagicMock
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -40,3 +42,15 @@ sys.modules.setdefault(
 _rag_memory_stub = MagicMock()
 _rag_memory_stub.rag_db = MagicMock()
 sys.modules["app.services.rag_memory"] = _rag_memory_stub
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 4. Isolation: never let a test touch data/os_core.db or data/config.json.
+#    On T440 the checkout is also the production bind mount.
+# ─────────────────────────────────────────────────────────────────────────────
+_test_data_dir = tempfile.TemporaryDirectory(prefix="coach_tests_")
+
+from app.core import config as _config, database as _database  # noqa: E402
+
+_database.DB_PATH = str(Path(_test_data_dir.name) / "os_core.db")
+_config.CONFIG_PATH = str(Path(_test_data_dir.name) / "config.json")
+_database.init_db()

@@ -1,5 +1,7 @@
 """Tests for app/agents/coach/setup_validators.py — all branches."""
 
+from datetime import date, timedelta
+
 from app.agents.coach.setup_validators import (
     validate_date,
     validate_days,
@@ -54,9 +56,13 @@ class TestValidateDate:
         ok, val, _ = validate_date("15-06-2030")
         assert ok and val == "2030-06-15"
 
-    def test_too_soon(self):
+    def test_past_date(self):
         ok, val, err = validate_date("01/01/2000")
-        assert not ok and val is None and "4 tuần" in err
+        assert not ok and val is None and "đã qua" in err
+
+    def test_race_three_weeks_away_is_accepted(self):
+        soon = (date.today() + timedelta(weeks=3)).isoformat()
+        assert validate_date(soon) == (True, soon, "")
 
     def test_invalid_format(self):
         ok, val, err = validate_date("not-a-date")

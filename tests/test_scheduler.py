@@ -141,10 +141,15 @@ class TestTaskWeeklyReflection(unittest.TestCase):
 # ==========================================
 class TestTaskProactiveCoachCheck(unittest.TestCase):
 
-    def _run(self, chat_id, acwr, weeks_left=99):
+    def _run(self, chat_id, acwr, weeks_left=99, days_left=None):
         cfg = _make_config()
         loads = {"acute_load_7d": acwr * 100, "chronic_load_28d": 400}
-        phase_info = {"weeks_left": weeks_left, "phase": "Build"}
+        phase_info = {
+            "weeks_left": weeks_left,
+            "days_left": weeks_left * 7 if days_left is None else days_left,
+            "taper_factor": 0.5 if weeks_left <= 3 else 1.0,
+            "phase": "Build",
+        }
         with patch(
             "app.services.scheduler.get_primary_user_id", return_value=chat_id
         ), patch("app.services.scheduler.load_config", return_value=cfg), patch(
@@ -202,6 +207,10 @@ class TestTaskProactiveCoachCheck(unittest.TestCase):
         mock_send.assert_called_once()
         msg = mock_send.call_args[0][1]
         self.assertIn("Taper", msg)
+
+    def test_taper_reminder_is_not_repeated_every_day(self):
+        mock_send = self._run(chat_id="123456", acwr=1.0, weeks_left=3, days_left=20)
+        mock_send.assert_not_called()
 
     def test_weeks_left_4_no_taper_reminder(self):
         mock_send = self._run(chat_id="123456", acwr=1.0, weeks_left=4)

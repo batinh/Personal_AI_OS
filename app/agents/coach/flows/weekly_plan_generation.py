@@ -1,19 +1,24 @@
-from datetime import date, timedelta
-from typing import Optional
+import sqlite3
+from datetime import date, datetime, timedelta
+from typing import Optional, get_args
 
+from app.core.races import format_countdown, parse_race_date
+from app.core.timezone_utils import get_local_tz
 from app.core.gemini_utils import DEFAULT_MODEL, GEMINI_API_VERSION
 from app.core.logging_conf import get_module_logger
 from app.core.user_context import get_primary_user_id
 from app.core.notification import send_telegram_msg
 from app.core.database import (
+    get_all_active_memories,
     get_athlete_state,
+    get_coaching_review,
     get_garmin_daily_metrics,
     get_runalyze_daily_load,
+    get_runs_in_last_days,
     upsert_weekly_plan,
     upsert_weekly_target,
     get_pending_weekly_plan,
     update_weekly_plan_status,
-    has_active_plan_this_week,
     get_db,
 )
 from app.agents.coach.runalyze_context import (
@@ -21,7 +26,8 @@ from app.agents.coach.runalyze_context import (
     format_runalyze_prognosis,
     format_runalyze_races,
 )
-from app.agents.coach.schemas import WeeklyPlanResult
+from app.agents.coach.schemas import WeeklyPlanResult, WorkoutDay
+from app.agents.coach.volume import suggest_weekly_volume
 from app.agents.coach.utils import build_agent_context
 from app.agents._prompt_telemetry import log_prompt_metrics
 
@@ -29,6 +35,8 @@ logger = get_module_logger("weekly_plan_gen")
 
 _QUALITY_TYPES = {"Tempo", "Interval"}
 _MAX_QUALITY_PER_WEEK = 2
+_HISTORY_WEEKS = 6
+_DEFAULT_WEEKLY_KM = 40.0
 
 
 def _current_week_monday() -> str:
@@ -67,220 +75,328 @@ def _calculate_acwr(user_id: str) -> float:
         return 1.0
 
 
-def _compute_max_weekly_km(acwr: float, current_weekly_km: float, phase: str) -> float:
-    """Apply volume ceiling rules from the plan spec."""
+def _compute_max_weekly_km(acwr: float, current_weekly_km: float) -> float:
+    """Volume above which accepting a plan shows a load warning."""
     if acwr > 1.4:
         return round(current_weekly_km * 0.85, 1)
     if acwr > 1.3:
         return round(current_weekly_km * 1.0, 1)
-    if "taper" in phase.lower() or "race" in phase.lower():
-        return round(current_weekly_km * 0.5, 1)
     return round(current_weekly_km * 1.10, 1)
 
 
-def _build_weekly_plan_prompt(config: dict, context_data: dict) -> str:
-    race_date = config.get("race_date", "unknown")
-    race_distance = config.get("race_distance_km", 21.1)
-    target_time = config.get("race_target_time_min", "unknown")
-    max_hr = config.get("max_hr", 185)
-    rest_hr = config.get("rest_hr", 55)
-    lthr = config.get("lthr_bpm", 160)
+def _recent_weekly_totals(user_id: str, week_start: date) -> list[float]:
+    """Km run in each of the six weeks before ``week_start``, newest first."""
+    totals = []
+    with get_db() as conn:
+        for weeks_ago in range(1, _HISTORY_WEEKS + 1):
+            start = week_start - timedelta(weeks=weeks_ago)
+            row = conn.execute(
+                """SELECT COALESCE(SUM(distance_km), 0) AS km FROM run_activities
+                   WHERE user_id=? AND substr(start_date,1,10) BETWEEN ? AND ?""",
+                (user_id, start.isoformat(), (start + timedelta(days=6)).isoformat()),
+            ).fetchone()
+            totals.append(float(row["km"]))
+    return totals
 
-    acwr = context_data.get("acwr", 1.0)
-    readiness = context_data.get("readiness_score", "unknown")
-    hrv_status = context_data.get("hrv_status", "BALANCED")
-    sleep_h = context_data.get("sleep_last_night_hours", "unknown")
-    phase = context_data.get("phase", "Build")
-    athlete_state = context_data.get("athlete_state", "healthy")
-    weekly_km = context_data.get("current_weekly_km", 40)
-    max_weekly_km = context_data.get("max_weekly_km", 44)
-    week_start = context_data.get("week_start_date", _current_week_monday())
-    countdown_days = context_data.get("countdown_days", 60)
-    recovery_week_due = context_data.get("recovery_week_due", False)
-    rpe_trend = context_data.get("rpe_last_3_runs", [])
-    training_status = context_data.get("garmin_training_status", "MAINTAINING")
-    runalyze_lines = "".join(
-        f"\n- {label}: {context_data[key]}"
+
+def _locked_days(user_id: str, week_start: date, replace: bool) -> dict[str, dict]:
+    """Days this generation must not change, keyed by date.
+
+    Past and completed days are history. Days the athlete arranged through chat
+    (no weekly_plan_id) are kept too, unless they asked for the week to be rebuilt.
+    """
+    today = date.today().isoformat()
+    week_end = (week_start + timedelta(days=6)).isoformat()
+    with get_db() as conn:
+        plans = conn.execute(
+            """SELECT date, workout_title, description, status, workout_type,
+                      target_distance_km, weekly_plan_id
+               FROM training_plans WHERE user_id=? AND date BETWEEN ? AND ?""",
+            (user_id, week_start.isoformat(), week_end),
+        ).fetchall()
+        runs = conn.execute(
+            """SELECT substr(start_date,1,10) AS day, SUM(distance_km) AS km
+               FROM run_activities WHERE user_id=? AND substr(start_date,1,10) BETWEEN ? AND ?
+               GROUP BY day""",
+            (user_id, week_start.isoformat(), week_end),
+        ).fetchall()
+    ran = {r["day"]: round(r["km"] or 0.0, 1) for r in runs}
+    planned = {p["date"]: dict(p) for p in plans}
+
+    locked = {}
+    for offset in range(7):
+        day = (week_start + timedelta(days=offset)).isoformat()
+        plan = planned.get(day)
+        is_done = day < today or (
+            plan is not None and (plan["status"] or "").lower() == "completed"
+        )
+        if is_done:
+            km = ran.get(day, 0.0)
+            title = (plan or {}).get("workout_title") or "Không có lịch"
+            locked[day] = {
+                "title": f"{title} (đã chạy {km:g} km)" if km else title,
+                "description": (plan or {}).get("description") or "",
+                "km": km,
+                "type": (plan or {}).get("workout_type"),
+            }
+        elif plan is not None and not replace and plan["weekly_plan_id"] is None:
+            locked[day] = {
+                "title": plan["workout_title"],
+                "description": plan["description"] or "",
+                "km": plan["target_distance_km"],
+                "type": plan["workout_type"],
+            }
+    return locked
+
+
+def _keep_locked_days(
+    plan: WeeklyPlanResult, week_start: date, locked: dict[str, dict]
+) -> WeeklyPlanResult:
+    """Return the plan with calendar dates enforced and locked days restored."""
+    days = []
+    for offset, day in enumerate(plan.days):
+        day_date = (week_start + timedelta(days=offset)).isoformat()
+        kept = locked.get(day_date)
+        update: dict = {"date": day_date}
+        if kept is not None:
+            is_known_type = kept["type"] in get_args(
+                WorkoutDay.model_fields["workout_type"].annotation
+            )
+            update |= {
+                "title": kept["title"],
+                "description": kept["description"],
+                "target_distance_km": kept["km"],
+                "workout_type": kept["type"] if is_known_type else "Easy",
+                "target_pace_range": None,
+                "rpe_target": None,
+                "nutrition_alert": None,
+            }
+        days.append(day.model_copy(update=update))
+    total = round(sum(d.target_distance_km or 0.0 for d in days), 1)
+    return plan.model_copy(
+        update={
+            "week_start_date": week_start.isoformat(),
+            "days": days,
+            "week_total_km": total,
+        }
+    )
+
+
+def _build_weekly_plan_prompt(config: dict, context: dict) -> str:
+    week_start = context.get("week_start_date") or _current_week_monday()
+    locked = context.get("locked_days") or {}
+    locked_text = (
+        "\n".join(f"- {day}: {d['title']}" for day, d in sorted(locked.items()))
+        or "- Không có"
+    )
+    request = context.get("athlete_request") or "Không có yêu cầu riêng cho tuần này."
+    optional_lines = "".join(
+        f"\n- {label}: {context[key]}"
         for key, label in (
             ("runalyze_prognosis", "Dự báo thành tích"),
             ("runalyze_races", "Giải chạy kế hoạch (Runalyze)"),
         )
-        if context_data.get(key)
+        if context.get(key)
     )
-
-    readiness_instruction = _readiness_gate_instruction(readiness)
-    taper_instruction = _taper_instruction(countdown_days)
+    recovery_line = (
+        "\n- Đã vài tuần tăng tải: cân nhắc một tuần nhẹ hơn nếu VĐV có dấu hiệu mệt."
+        if context.get("recovery_week_due")
+        else ""
+    )
+    setup = config.get("setup") or {}
 
     return f"""
-Bạn là HLV marathon AI chuyên nghiệp. Hãy tạo giáo án 7 ngày cho tuần bắt đầu {week_start}.
+Bạn là HLV chạy bộ đang xếp tuần tập cho một người cụ thể, không phải máy áp công thức.
+Tuần bắt đầu {week_start}. Hôm nay là {date.today().isoformat()}.
 
-## THÔNG TIN VĐV
-- Cự ly đua: {race_distance}km | Ngày đua: {race_date} | Mục tiêu: {target_time} phút
-- HR max: {max_hr} | HR nghỉ: {rest_hr} | LTHR: {lthr}
-- Phase hiện tại: {phase} | Còn {countdown_days} ngày đến đua
+## VĐV MUỐN GÌ (ƯU TIÊN CAO NHẤT)
+{request}
 
-## TRẠNG THÁI HIỆN TẠI
-- Trạng thái VĐV: {athlete_state}
-- Training Readiness: {readiness}/100
-- HRV: {hrv_status} | Ngủ tối qua: {sleep_h}h
-- Garmin Training Status: {training_status}
-- ACWR: {acwr} (7d/28d load ratio){runalyze_lines}
-- Khối lượng tuần trước: {weekly_km}km
-- RPE 3 bài gần nhất: {rpe_trend}
+## GIẢI SẮP TỚI
+{context.get("races", "")}
+Giai đoạn: {context.get("phase", "")}
 
-## RÀNG BUỘC BẮT BUỘC
-- Khối lượng tối đa tuần này: {max_weekly_km}km
-- Tối đa {_MAX_QUALITY_PER_WEEK} bài chất lượng (Tempo/Interval/RacePace) mỗi tuần
-- Tối thiểu 1 ngày nghỉ hoàn toàn
-- Long Run phải vào Thứ Bảy hoặc Chủ Nhật
-- Không xếp 2 bài chất lượng liên tiếp (phải có Easy/Rest ở giữa)
-{readiness_instruction}
-{taper_instruction}
-{"- TUẦN PHỤC HỒI: giảm 25-30% khối lượng so với tuần trước" if recovery_week_due else ""}
+## VĐV ĐANG TẬP THẾ NÀO
+{context.get("review", "")}
 
-## YÊU CẦU ĐẦU RA
-Trả về JSON theo schema WeeklyPlanResult với đúng 7 ngày (Mon-Sun).
-Tất cả title và description phải bằng tiếng Việt.
-Giải thích logic trong training_rationale (3-4 câu tiếng Việt).
-Liệt kê những điều chỉnh đã thực hiện trong adaptations_made.
+14 ngày gần nhất:
+{context.get("recent_runs", "")}
+
+Điều đã biết về VĐV:
+{context.get("memories", "")}
+
+## THỂ TRẠNG
+- Trạng thái: {context.get("athlete_state", "healthy")}
+- ACWR: {context.get("acwr", "chưa rõ")}{optional_lines}
+- HRV: {context.get("hrv_status") or "chưa rõ"} | Ngủ tối qua: {context.get("sleep_last_night_hours", "chưa rõ")} giờ
+- HR max {config.get("max_hr", 185)} | HR nghỉ {config.get("rest_hr", 55)} | LTHR {config.get("lthr_bpm", 160)}
+{_readiness_gate_instruction(context.get("readiness_score"))}{recovery_line}
+
+## NGÀY ĐÃ CHỐT, GIỮ NGUYÊN
+{locked_text}
+
+## CÁCH XẾP LỊCH
+- Khối lượng tham khảo: khoảng {context.get("guide_km")} km ({context.get("guide_reason", "")}). Đây là điểm xuất phát; lệch đi khi yêu cầu, thể trạng hoặc bài đã chạy cho thấy nên khác, và nói rõ lý do.
+- Thói quen: khoảng {setup.get("training_days_per_week") or "4-5"} buổi mỗi tuần. Giữ nhịp tuần mà VĐV đang chạy thật.
+- Nếu tên buổi có mã tuần/ngày (ví dụ W13D6), VĐV đang theo một giáo án khác. Nối tiếp nhịp của giáo án đó, chỉ chỉnh chỗ cần chỉnh.
+- Thường có tối đa {_MAX_QUALITY_PER_WEEK} bài chất lượng, xen ngày nhẹ, có ít nhất một ngày nghỉ. Long Run đặt vào ngày VĐV tiện.
+- Nếu trong tuần có ngày thi đấu, đặt workout_type là "Race" đúng ngày đó.
+- Khi yêu cầu có rủi ro, vẫn tìm phương án gần nhất với điều VĐV muốn và nêu đánh đổi trong recovery_warning. Chỉ không xếp bài nặng khi VĐV đang ốm, đau hoặc chấn thương.
+
+## ĐẦU RA
+JSON theo schema WeeklyPlanResult, đúng 7 ngày từ thứ Hai đến Chủ Nhật.
+title và description bằng tiếng Việt, giọng gần gũi, cụ thể.
+training_rationale: 2-3 câu giải thích vì sao tuần này hợp với VĐV.
+adaptations_made: những gì đã chỉnh theo yêu cầu hoặc thể trạng.
 """.strip()
 
 
 def _readiness_gate_instruction(readiness) -> str:
     if readiness == "unknown" or readiness is None:
-        return "- Không có dữ liệu readiness — lập kế hoạch theo mức trung bình"
+        return "- Training Readiness: không có dữ liệu, dựa vào bài chạy và lời VĐV"
     score = int(readiness)
-    if score >= 80:
-        return "- Readiness EXCELLENT (≥80): Có thể tăng 10% khối lượng hoặc thêm bài chất lượng thứ 2"
     if score >= 60:
-        return "- Readiness GOOD (60-79): Thực hiện theo kế hoạch bình thường"
-    if score >= 50:
-        return "- Readiness MODERATE (50-59): Tối đa 1 bài chất lượng, đổi Interval → Tempo nếu cần"
-    if score >= 40:
-        return (
-            "- Readiness LOW (40-49): Tất cả bài Hard → Easy. Không có bài chất lượng"
-        )
-    return "- Readiness POOR (<40): CHỈ Rest hoặc Recovery Run. Cấm Interval/Tempo"
+        hint = "tốt"
+    elif score >= 40:
+        hint = "hơi thấp, một hai ngày đầu nên nhẹ"
+    else:
+        hint = "thấp, ngày đầu nên nghỉ hoặc chạy hồi phục rồi xem lại"
+    return f"- Training Readiness hôm nay: {score}/100 ({hint}). Đây là số của một ngày, không quyết định cả tuần."
 
 
-def _taper_instruction(countdown_days: int) -> str:
-    if countdown_days <= 7:
-        return "- RACE WEEK: 25% khối lượng đỉnh, chỉ Easy + Rest, 0 bài chất lượng"
-    if countdown_days <= 14:
-        return "- TAPER WEEK -2: 50% khối lượng đỉnh, tối đa 1 bài chất lượng (bài hard cuối cùng)"
-    if countdown_days <= 21:
-        return (
-            "- TAPER WEEK -3: 75% khối lượng đỉnh, 2 bài chất lượng, cường độ vẫn cao"
-        )
-    return ""
+def _has_generated_plan(user_id: str, week_start: str) -> bool:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM weekly_plans WHERE user_id=? AND week_start_date=? AND status='accepted'",
+            (user_id, week_start),
+        ).fetchone()
+    return row is not None
 
 
-def generate_weekly_plan(user_id: str, config: dict) -> Optional[WeeklyPlanResult]:
+def _gather_plan_context(
+    user_id: str,
+    config: dict,
+    monday: date,
+    locked: dict[str, dict],
+    athlete_request: str,
+) -> dict:
+    today = date.today()
+    today_str = today.isoformat()
+    acwr = _calculate_acwr(user_id)
+    garmin = get_garmin_daily_metrics(user_id, today_str) or {}
+    runalyze_row = get_runalyze_daily_load(
+        user_id, today_str, max_stale_days=RUNALYZE_MAX_STALE_DAYS
+    )
+    guide = suggest_weekly_volume(
+        _recent_weekly_totals(user_id, monday),
+        acwr,
+        monday,
+        parse_race_date(config.get("race_date")),
+        float(config.get("race_distance_km") or 21.1),
+        (config.get("setup") or {}).get("current_weekly_km") or _DEFAULT_WEEKLY_KM,
+    )
+    memories = get_all_active_memories(user_id)
+    sleep_hours = round((garmin.get("sleep_duration_sec") or 0) / 3600, 1)
+    return {
+        "week_start_date": monday.isoformat(),
+        "athlete_request": athlete_request,
+        "locked_days": locked,
+        "races": format_countdown(config, today),
+        "phase": build_agent_context(user_id, config).phase_text,
+        "review": get_coaching_review(user_id, datetime.now(get_local_tz())),
+        "recent_runs": get_runs_in_last_days(user_id, days=14),
+        "memories": "\n".join(f"- {m['fact']}" for m in memories) or "- Chưa có",
+        "athlete_state": get_athlete_state(user_id),
+        "acwr": acwr,
+        "readiness_score": garmin.get("training_readiness_score"),
+        "hrv_status": garmin.get("hrv_status"),
+        "sleep_last_night_hours": sleep_hours or "chưa rõ",
+        "recovery_week_due": today.isocalendar().week % 4 == 0 and not guide.is_taper,
+        "guide_km": guide.km,
+        "guide_reason": guide.reason,
+        "runalyze_prognosis": format_runalyze_prognosis(runalyze_row),
+        "runalyze_races": format_runalyze_races(runalyze_row),
+    }
+
+
+def generate_weekly_plan(
+    user_id: str,
+    config: dict,
+    week_start: Optional[str] = None,
+    athlete_request: str = "",
+    replace: bool = False,
+    notify: bool = True,
+) -> Optional[WeeklyPlanResult]:
     """
-    Generate a weekly plan using Gemini structured output.
-    Stores the result in weekly_plans as 'pending'.
-    Returns None if plan should be skipped (sick, duplicate, etc.).
-    """
-    week_start = _upcoming_monday()
+    Generate and save a weekly plan using Gemini structured output.
 
-    existing = get_pending_weekly_plan(user_id, week_start)
-    if existing or has_active_plan_this_week(user_id, week_start):
+    replace=True rebuilds an existing week around ``athlete_request``; past and
+    completed days always stay as they are. Returns None when nothing was saved.
+    """
+    week_start = week_start or _upcoming_monday()
+    monday = date.fromisoformat(week_start)
+
+    if not replace and (
+        get_pending_weekly_plan(user_id, week_start)
+        or _has_generated_plan(user_id, week_start)
+    ):
         logger.info(
             f"[WEEKLY_PLAN] Plan already exists for {user_id}/{week_start}, skipping"
         )
         return None
 
+    # An athlete who asks for a new week while sick or injured still gets one;
+    # the prompt carries their state. Only the unattended job stays silent.
     athlete_state = get_athlete_state(user_id)
-    if athlete_state in ("sick", "injured"):
-        chat_id = get_primary_user_id()
+    if not replace and athlete_state in ("sick", "injured"):
         send_telegram_msg(
-            chat_id,
+            get_primary_user_id(),
             f"⚠️ Không tạo giáo án tuần này — trạng thái VĐV: <b>{athlete_state}</b>.\n"
-            "Dùng /recover khi anh đã khỏe lại.",
+            "Dùng /recover khi anh đã khỏe lại, hoặc nhắn mình tình hình để xếp lịch phù hợp.",
         )
         logger.info(
             f"[WEEKLY_PLAN] Skipping plan gen for {user_id}: state={athlete_state}"
         )
         return None
 
-    acwr = _calculate_acwr(user_id)
-    today_str = date.today().strftime("%Y-%m-%d")
-    garmin = get_garmin_daily_metrics(user_id, today_str) or {}
-    runalyze_row = get_runalyze_daily_load(
-        user_id, today_str, max_stale_days=RUNALYZE_MAX_STALE_DAYS
-    )
-    ctx = build_agent_context(user_id, config)
-
-    countdown_days = 60
-    if config.get("race_date"):
-        try:
-            from datetime import datetime as dt
-
-            race_date = dt.strptime(config["race_date"], "%Y-%m-%d").date()
-            countdown_days = (race_date - date.today()).days
-        except ValueError:
-            pass
-
-    week_num = (date.today() - date(date.today().year, 1, 1)).days // 7
-    recovery_week_due = week_num % 4 == 0
-
-    weekly_km = config.get("setup", {}).get("current_weekly_km") or 40.0
-    phase = getattr(ctx, "phase_text", "Build")
-    max_km = _compute_max_weekly_km(acwr, weekly_km, phase)
-
-    context_data = {
-        "acwr": acwr,
-        "readiness_score": garmin.get("training_readiness_score"),
-        "hrv_status": garmin.get("hrv_status", "BALANCED"),
-        "sleep_last_night_hours": round(
-            (garmin.get("sleep_duration_sec") or 0) / 3600, 1
-        )
-        or "unknown",
-        "phase": phase,
-        "athlete_state": athlete_state,
-        "current_weekly_km": weekly_km,
-        "max_weekly_km": max_km,
-        "week_start_date": week_start,
-        "countdown_days": countdown_days,
-        "recovery_week_due": recovery_week_due,
-        "garmin_training_status": garmin.get("training_status", "MAINTAINING"),
-        "runalyze_prognosis": format_runalyze_prognosis(runalyze_row),
-        "runalyze_races": format_runalyze_races(runalyze_row),
-    }
-
-    prompt = _build_weekly_plan_prompt(config, context_data)
-    logger.info(
-        f"[WEEKLY_PLAN] Generating plan for {user_id}, week {week_start}, ACWR={acwr}"
-    )
-
-    result = _call_gemini_for_plan(config, prompt)
-    if not result:
+    locked = _locked_days(user_id, monday, replace)
+    if len(locked) == 7:
+        logger.info(f"[WEEKLY_PLAN] Every day of {week_start} is already set, skipping")
         return None
 
-    # Fix 1: validate constraints (corrects week_total_km in-place if LLM lied).
-    _validate_plan_constraints(result, max_km=max_km)
+    context = _gather_plan_context(user_id, config, monday, locked, athlete_request)
+    logger.info(
+        f"[WEEKLY_PLAN] Generating plan for {user_id}, week {week_start}, "
+        f"ACWR={context['acwr']}, guide={context['guide_km']}km, replace={replace}"
+    )
+    draft = _call_gemini_for_plan(config, _build_weekly_plan_prompt(config, context))
+    if not draft:
+        return None
+    if len(draft.days) != 7:
+        logger.error(f"[WEEKLY_PLAN] Expected 7 days, got {len(draft.days)}")
+        return None
 
-    ai_output = result.model_dump_json(indent=2)
-    plan_id = upsert_weekly_plan(user_id, week_start, ai_output)
-    _write_plan_to_training_plans(user_id, result, plan_id)
+    result = _keep_locked_days(draft, monday, locked)
+    _validate_plan_constraints(result)
 
-    # Fix 2: sync standard_target_km with the actual sum of day targets so
-    # morning briefing never shows a weekly target that contradicts the schedule.
+    plan_id = upsert_weekly_plan(user_id, week_start, result.model_dump_json(indent=2))
+    try:
+        _write_plan_to_training_plans(user_id, result, plan_id, skip_dates=set(locked))
+    except sqlite3.Error as e:
+        logger.error(f"[WEEKLY_PLAN] Plan was not saved: {e}")
+        return None
+
+    # The weekly target follows the schedule so the briefing never contradicts it.
     upsert_weekly_target(
         user_id,
         week_start,
         standard_target_km=result.week_total_km,
         actual_target_km=result.week_total_km,
-        ai_reasoning=f"Auto-set at plan generation (ACWR={acwr:.2f}, max={max_km}km)",
+        ai_reasoning=f"Plan generation: {context['guide_reason']}",
     )
-    logger.info(
-        f"[WEEKLY_PLAN] Synced weekly target: {result.week_total_km}km for {user_id}/{week_start}"
-    )
-
-    chat_id = get_primary_user_id()
-    preview = _format_plan_preview(result)
-    send_telegram_msg(chat_id, preview)
-    logger.info(f"[WEEKLY_PLAN] Plan generated, saved, and sent to {user_id}")
+    if notify:
+        send_telegram_msg(get_primary_user_id(), format_plan_preview(result))
+    logger.info(f"[WEEKLY_PLAN] Plan saved for {user_id}/{week_start}")
     return result
 
 
@@ -360,7 +476,7 @@ def _validate_plan_constraints(plan: WeeklyPlanResult, max_km: float = 0.0) -> N
         )
 
 
-def _format_plan_preview(plan: WeeklyPlanResult) -> str:
+def format_plan_preview(plan: WeeklyPlanResult) -> str:
     """Format compact plan preview for Telegram (< 3500 chars)."""
     from datetime import datetime as dt
 
@@ -383,7 +499,7 @@ def _format_plan_preview(plan: WeeklyPlanResult) -> str:
     lines = [header]
     for i, day in enumerate(plan.days):
         day_label = day_names_vi[i] if i < len(day_names_vi) else f"Ngày {i+1}"
-        if day.workout_type == "Rest":
+        if day.workout_type == "Rest" and not day.target_distance_km:
             lines.append(f"📅 <b>{day_label}</b>: Nghỉ\n")
         else:
             details = []
@@ -442,8 +558,7 @@ def accept_weekly_plan(user_id: str, week_start: Optional[str] = None) -> str:
     except Exception:
         current_weekly_km = 0.0
 
-    phase = "Build"
-    max_allowed_km = _compute_max_weekly_km(current_acwr, current_weekly_km, phase)
+    max_allowed_km = _compute_max_weekly_km(current_acwr, current_weekly_km)
     acwr_warning = ""
     if result.week_total_km > max_allowed_km and max_allowed_km > 0:
         acwr_warning = (
@@ -508,12 +623,17 @@ def reject_weekly_plan(
 
 
 def _write_plan_to_training_plans(
-    user_id: str, result: WeeklyPlanResult, weekly_plan_id: int
+    user_id: str,
+    result: WeeklyPlanResult,
+    weekly_plan_id: int,
+    skip_dates: frozenset[str] | set[str] = frozenset(),
 ) -> None:
-    """Write accepted WeeklyPlanResult to training_plans table (7 rows)."""
+    """Write the plan to training_plans in one transaction. Raises if it fails."""
     try:
         with get_db() as conn:
             for day in result.days:
+                if day.date in skip_dates:
+                    continue
                 conn.execute(
                     """
                     INSERT INTO training_plans
@@ -525,6 +645,7 @@ def _write_plan_to_training_plans(
                     ON CONFLICT(user_id, date) DO UPDATE SET
                         workout_title=excluded.workout_title,
                         description=excluded.description,
+                        status=excluded.status,
                         workout_type=excluded.workout_type,
                         target_distance_km=excluded.target_distance_km,
                         target_duration_min=excluded.target_duration_min,
@@ -555,3 +676,4 @@ def _write_plan_to_training_plans(
                 )
     except Exception as e:
         logger.error(f"[WEEKLY_PLAN] Failed to write plan to training_plans: {e}")
+        raise
