@@ -14,6 +14,7 @@ from app.core.database import (
     update_plan_status,
     get_run_metrics_from_db,
 )
+from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.utils import (
     build_zone_texts,
     calculate_acwr,
@@ -74,6 +75,7 @@ def analyze_run_with_gemini(
     acwr_data = calculate_acwr(
         loads.get("acute_load_7d", 0), loads.get("chronic_load_28d", 0)
     )
+    acwr_data = prefer_garmin_acwr(user_id_str, acwr_data)
     actual_volume = get_weekly_volume(user_id_str, now)
     weekly_decision_context = get_formatted_weekly_context(user_id_str)
 

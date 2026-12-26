@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
+from app.agents.coach import garmin_topics as topics
 from app.core.logging_conf import get_module_logger
 from app.core.database import upsert_garmin_daily_metrics, get_garmin_daily_metrics
 from app.core.secrets import decrypt_garmin_credentials
@@ -21,12 +22,23 @@ _CIRCUIT_STATE_FILE = _BASE_DIR / "data" / "garmin_circuit.json"
 _OAUTH_TOKEN_FILE = _BASE_DIR / "data" / "garmin_oauth_token.json"
 
 _CIRCUIT_FAILURE_THRESHOLD = 3
-_CIRCUIT_COOLDOWN_HOURS = 24
+_CIRCUIT_COOLDOWN_HOURS = 6
+
+_DAILY_TOPIC_COUNT = 9
+# Everything the coach may call. Nothing here changes the athlete's Garmin account.
+_READ_METHODS = frozenset(
+    {"get_training_plans", "get_scheduled_workouts", "get_workout_by_id"}
+)
+# Fields a worn watch fills every day; several empty days mean the payload changed.
+_EXPECTED_DAILY = ("sleep_score", "hrv_last_night", "training_status", "garmin_acwr")
+_SILENT_DAYS = 3
 
 
 def save_oauth_token(token_json: str) -> None:
     """Persist OAuth token exported from garminconnect (client.dumps())."""
     _OAUTH_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _OAUTH_TOKEN_FILE.touch(mode=0o600, exist_ok=True)
+    _OAUTH_TOKEN_FILE.chmod(0o600)
     _OAUTH_TOKEN_FILE.write_text(token_json)
     logger.info("[GARMIN] OAuth token saved")
 
@@ -196,6 +208,7 @@ class GarminClient:
                 raise RuntimeError("metrics upsert did not persist (read-back empty)")
 
             _reset_circuit()
+            self._report_silent_fields(user_id, target_date)
             logger.info(
                 f"[GARMIN] Synced metrics for {user_id}/{date_str}: "
                 f"readiness={metrics.get('training_readiness_score')} "
@@ -204,82 +217,61 @@ class GarminClient:
             return True
 
         except Exception as e:
+            self._client = None  # log in again next time
             just_opened = _record_failure()
             logger.error(f"[GARMIN] Sync failed for {user_id}/{date_str}: {e}")
             if just_opened:
                 self._notify_circuit_open(user_id)
             return False
 
+    def _report_silent_fields(self, user_id: str, day: date) -> None:
+        rows = [
+            get_garmin_daily_metrics(user_id, (day - timedelta(days=i)).isoformat())
+            for i in range(_SILENT_DAYS)
+        ]
+        if not all(rows):
+            return
+        silent = [f for f in _EXPECTED_DAILY if all(r.get(f) is None for r in rows)]
+        if silent:
+            logger.error(f"[GARMIN] No value for {_SILENT_DAYS} days: {silent}")
+
+    def read(self, method: str, *args):
+        """Call one allowlisted read-only Garmin method. Errors propagate."""
+        if method not in _READ_METHODS:
+            raise PermissionError(f"Garmin method not allowed: {method}")
+        if _is_circuit_open():
+            raise RuntimeError("Garmin circuit breaker is open")
+        return getattr(self._get_client(), method)(*args)
+
+    def read_heart_rate_zones(self) -> list:
+        """Zones configured on the athlete's watch. Read-only."""
+        if _is_circuit_open():
+            raise RuntimeError("Garmin circuit breaker is open")
+        return self._get_client().connectapi("/biometric-service/heartRateZones")
+
     def _collect_metrics(self, client, target_date: date) -> dict:
-        date_str = target_date.strftime("%Y-%m-%d")
+        """Read each wellness topic. One failing topic is logged, not hidden."""
+        day = target_date.strftime("%Y-%m-%d")
         metrics: dict = {}
-
-        def _safe(fn, *args, **kwargs):
+        failed = []
+        for method, args, normalize in (
+            ("get_morning_training_readiness", (day,), topics.readiness_metrics),
+            ("get_hrv_data", (day,), topics.hrv_metrics),
+            ("get_sleep_data", (day,), topics.sleep_metrics),
+            ("get_body_battery", (day, day), topics.body_battery_metrics),
+            ("get_heart_rates", (day,), topics.heart_rate_metrics),
+            ("get_stress_data", (day,), topics.stress_metrics),
+            ("get_steps_data", (day,), topics.steps_metrics),
+            ("get_spo2_data", (day,), topics.spo2_metrics),
+            ("get_training_status", (day,), topics.training_status_metrics),
+        ):
             try:
-                return fn(*args, **kwargs)
-            except Exception:
-                return None
-
-        readiness_data = _safe(client.get_training_readiness, date_str)
-        if readiness_data and isinstance(readiness_data, list) and readiness_data:
-            metrics["training_readiness_score"] = readiness_data[0].get("score")
-
-        hrv_data = _safe(client.get_hrv_data, date_str)
-        if hrv_data:
-            metrics["hrv_status"] = hrv_data.get("hrvSummary", {}).get("status")
-            metrics["hrv_weekly_avg"] = hrv_data.get("hrvSummary", {}).get("weeklyAvg")
-            metrics["hrv_last_night"] = hrv_data.get("hrvSummary", {}).get("lastNight")
-
-        sleep_data = _safe(client.get_sleep_data, date_str)
-        if sleep_data:
-            daily = sleep_data.get("dailySleepDTO", {})
-            metrics["sleep_duration_sec"] = daily.get("sleepTimeSeconds")
-            metrics["deep_sleep_sec"] = daily.get("deepSleepSeconds")
-            scores = sleep_data.get("sleepScores", {})
-            metrics["sleep_score"] = (
-                scores.get("overall", {}).get("value")
-                if isinstance(scores.get("overall"), dict)
-                else scores.get("overall")
-            )
-
-        battery_data = _safe(client.get_body_battery, date_str, date_str)
-        if battery_data and isinstance(battery_data, list):
-            charges = [
-                d.get("charged", 0)
-                for d in battery_data
-                if d.get("charged") is not None
-            ]
-            if charges:
-                metrics["body_battery_morning"] = max(charges)
-                metrics["body_battery_evening"] = min(charges)
-
-        hr_data = _safe(client.get_heart_rates, date_str)
-        if hr_data:
-            metrics["resting_hr"] = hr_data.get("restingHeartRate")
-
-        stress_data = _safe(client.get_stress_data, date_str)
-        if stress_data:
-            metrics["stress_avg"] = stress_data.get("averageStressLevel")
-
-        steps_data = _safe(client.get_steps_data, date_str)
-        if steps_data and isinstance(steps_data, list):
-            total_steps = sum(d.get("steps", 0) or 0 for d in steps_data)
-            if total_steps:
-                metrics["daily_steps"] = total_steps
-
-        spo2_data = _safe(client.get_spo2_data, date_str)
-        if spo2_data and isinstance(spo2_data, dict):
-            metrics["spo2_avg"] = spo2_data.get("averageSpO2")
-
-        training_status = _safe(client.get_training_status, date_str)
-        if training_status:
-            if isinstance(training_status, list) and training_status:
-                metrics["training_status"] = training_status[0].get(
-                    "trainingLoadStatus"
-                )
-            elif isinstance(training_status, dict):
-                metrics["training_status"] = training_status.get("trainingLoadStatus")
-
+                metrics.update(normalize(getattr(client, method)(*args)))
+            except Exception as e:
+                failed.append(method)
+                logger.warning(f"[GARMIN] {method} failed: {type(e).__name__}: {e}")
+        if len(failed) == _DAILY_TOPIC_COUNT:
+            raise RuntimeError("every Garmin wellness topic failed")
         return metrics
 
     def get_daily_metrics(
@@ -384,7 +376,7 @@ class GarminClient:
             send_telegram_msg(
                 chat_id,
                 "⚠️ Garmin Connect tạm thời không kết nối được (3 lần thất bại liên tiếp).\n"
-                "Hệ thống sẽ dùng dữ liệu cache trong 24h. Anh không cần làm gì.",
+                f"Mình dùng dữ liệu đã lưu và Runalyze, thử lại sau {_CIRCUIT_COOLDOWN_HOURS} giờ. Anh không cần làm gì.",
             )
         except Exception:
             pass
@@ -399,6 +391,19 @@ def get_garmin_client() -> GarminClient:
     if _garmin_client_instance is None:
         _garmin_client_instance = GarminClient()
     return _garmin_client_instance
+
+
+def _sync_plan_line(user_id: str) -> str:
+    from app.agents.coach.garmin_plan import sync_garmin_plan
+
+    try:
+        result = sync_garmin_plan(user_id)
+    except Exception as e:
+        logger.error(f"[GARMIN] Plan sync failed: {e}")
+        return "• Giáo án: chưa đọc được, đang dùng bản đã lưu"
+    if not result["plan"]:
+        return "• Giáo án: Garmin chưa có giáo án đang chạy"
+    return f"• Giáo án: <b>{result['workouts']}</b> bài sắp tới"
 
 
 def execute_garmin_sync(chat_id: str) -> None:
@@ -421,7 +426,7 @@ def execute_garmin_sync(chat_id: str) -> None:
         if _is_circuit_open():
             send_telegram_msg(
                 chat_id,
-                "⚠️ Garmin sync bị bỏ qua — circuit breaker đang mở (quá nhiều lỗi liên tiếp). Thử lại sau 24h.",
+                "⚠️ Garmin sync bị bỏ qua — circuit breaker đang mở (quá nhiều lỗi liên tiếp). Thử lại sau vài giờ.",
             )
         else:
             send_telegram_msg(
@@ -430,6 +435,7 @@ def execute_garmin_sync(chat_id: str) -> None:
             )
         return
 
+    plan_line = _sync_plan_line(user_id)
     metrics = garmin.get_daily_metrics(user_id, date.today()) or {}
     readiness = metrics.get("training_readiness_score") or "—"
     sleep_score = metrics.get("sleep_score") or "—"
@@ -445,5 +451,5 @@ def execute_garmin_sync(chat_id: str) -> None:
         f"• Sleep Score: <b>{sleep_score}</b>\n"
         f"• HRV đêm qua: <b>{hrv}</b> ms\n"
         f"• Body Battery sáng: <b>{body_battery}</b>\n"
-        f"• Resting HR: <b>{resting_hr}</b> bpm",
+        f"• Resting HR: <b>{resting_hr}</b> bpm\n{plan_line}",
     )

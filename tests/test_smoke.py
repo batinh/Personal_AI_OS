@@ -255,6 +255,23 @@ class TestGarminCoachPlanningImports(unittest.TestCase):
         from app.core.config import update_config  # noqa: F401
         from app.core.races import add_race, drop_race, roll_to_next_race  # noqa: F401
 
+    def test_garmin_plan_importable(self):
+        from app.agents.coach.garmin_plan import (  # noqa: F401
+            format_week_overview,
+            restore_original,
+            sync_garmin_plan,
+        )
+        from app.agents.coach.garmin_topics import format_recovery  # noqa: F401
+        from app.agents.coach.load_source import prefer_garmin_acwr  # noqa: F401
+        from app.agents.coach.planning_tools import (  # noqa: F401
+            get_schedule,
+            move_workout,
+            restore_garmin_plan,
+            undo_last_plan_change,
+        )
+        from app.core.plan_store import swap_days, track_changes  # noqa: F401
+        from app.services.scheduler import task_briefing_when_awake  # noqa: F401
+
     def test_schemas_importable(self):
         from app.agents.coach.schemas import WorkoutDay, WeeklyPlanResult  # noqa: F401
 

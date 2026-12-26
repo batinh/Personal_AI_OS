@@ -11,6 +11,7 @@ from typing import Optional
 MARATHON_KM = 42.0
 HALF_MARATHON_KM = 21.0
 TARGET_PRIORITY = "A"
+DEFAULT_RACE_NAME = "Giải mục tiêu"
 PRIORITIES = ("A", "B", "C")
 
 
@@ -47,7 +48,7 @@ def upcoming_races(config: dict, today: date) -> list[dict]:
     ):
         races.append(
             {
-                "name": "Giải mục tiêu",
+                "name": DEFAULT_RACE_NAME,
                 "date": config["race_date"],
                 "distance_km": float(config.get("race_distance_km") or 21.1),
                 "target_time_min": config.get("race_target_time_min"),

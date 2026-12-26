@@ -409,19 +409,19 @@ class TestTelegramWebhookRobustness(unittest.TestCase):
 
 
 class TestUpcomingMondayHelper(unittest.TestCase):
-    """Unit tests for _upcoming_monday() — the week_start fix for Sunday scheduling.
+    """Unit tests for upcoming_monday() — the week_start fix for Sunday scheduling.
 
     Root cause: scheduler runs Sunday 20:30; _current_week_monday() returned the
     ENDING week's Monday, so plans were stored for the wrong week and the Monday
-    morning briefing couldn't find them.  _upcoming_monday() fixes this.
+    morning briefing couldn't find them.  upcoming_monday() fixes this.
     """
 
     def _call(self, fake_date) -> str:
-        from app.agents.coach.flows.weekly_plan_generation import _upcoming_monday
+        from app.agents.coach.flows.weekly_plan_generation import upcoming_monday
 
         with patch("app.agents.coach.flows.weekly_plan_generation.date") as mock_date:
             mock_date.today.return_value = fake_date
-            return _upcoming_monday()
+            return upcoming_monday()
 
     def test_sunday_returns_next_monday(self):
         import datetime

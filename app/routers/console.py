@@ -10,6 +10,7 @@ from fastapi import HTTPException, APIRouter, Request, Form, Depends
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.agent import client as coach_client
 from app.core.gemini_utils import GeminiFailure, validate_coach_model
 from app.core.config import load_config, save_config
@@ -53,7 +54,10 @@ async def console_page(
 
     # --- Overview: training metrics ---
     loads = get_training_loads(chat_id)
-    acwr_results = calculate_acwr(loads["acute_load_7d"], loads["chronic_load_28d"])
+    acwr_results = prefer_garmin_acwr(
+        str(chat_id),
+        calculate_acwr(loads["acute_load_7d"], loads["chronic_load_28d"]),
+    )
     load_history = get_historical_training_loads(chat_id, days=30)
 
     # --- Training Log: last 20 runs ---

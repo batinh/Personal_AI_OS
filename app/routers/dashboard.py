@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse
 
+from app.agents.coach.load_source import prefer_garmin_acwr
 from app.core.user_context import get_primary_user_id
 from app.core.database import (
     get_db_connection,
@@ -26,7 +27,10 @@ async def user_dashboard(request: Request):
 
     # 2. Fetch training loads and calculate ACWR
     loads = get_training_loads(chat_id)
-    acwr_results = calculate_acwr(loads["acute_load_7d"], loads["chronic_load_28d"])
+    acwr_results = prefer_garmin_acwr(
+        str(chat_id),
+        calculate_acwr(loads["acute_load_7d"], loads["chronic_load_28d"]),
+    )
 
     # [NEW] Fetch 30-day time series data for Garmin-style chart
     load_history = get_historical_training_loads(chat_id, days=30)

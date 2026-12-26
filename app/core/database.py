@@ -958,6 +958,19 @@ def get_coaching_review(user_id: str, now: datetime) -> str:
     return "\n".join(lines)
 
 
+def has_morning_briefing(user_id: str, now: datetime) -> bool:
+    """True if a morning briefing was already saved on the local day of ``now``."""
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    since = midnight.astimezone(pytz.UTC).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        row = conn.execute(
+            """SELECT 1 FROM chat_history WHERE user_id=? AND role='model'
+               AND content LIKE '[MORNING BRIEFING]%' AND timestamp >= ? LIMIT 1""",
+            (str(user_id), since),
+        ).fetchone()
+    return row is not None
+
+
 def get_recent_runs_log(user_id: str, limit: int = 10) -> str:
     """Get a formatted string of recent runs for the AI prompt."""
     try:
@@ -1900,6 +1913,11 @@ _GARMIN_METRIC_COLUMNS: list[tuple[str, str]] = [
     ("training_status", "TEXT"),
     ("daily_steps", "INTEGER"),
     ("spo2_avg", "REAL"),
+    ("hrv_baseline_low", "REAL"),
+    ("hrv_baseline_high", "REAL"),
+    ("recovery_time_min", "INTEGER"),
+    ("garmin_acwr", "REAL"),
+    ("garmin_acute_load", "REAL"),
 ]
 _GARMIN_METRIC_NAMES = [name for name, _ in _GARMIN_METRIC_COLUMNS]
 
@@ -1951,8 +1969,10 @@ def upsert_garmin_daily_metrics(user_id: str, date_str: str, metrics: dict) -> N
     cols = ["user_id", "date", *_GARMIN_METRIC_NAMES, "raw_json"]
     placeholders = ",".join(["?"] * len(cols)) + ",CURRENT_TIMESTAMP"
     col_list = ",".join([*cols, "created_at"])
+    # A later partial sync must not erase values already stored for the day.
     updates = ",".join(
-        f"{name}=excluded.{name}" for name in [*_GARMIN_METRIC_NAMES, "raw_json"]
+        [f"{n}=COALESCE(excluded.{n},{n})" for n in _GARMIN_METRIC_NAMES]
+        + ["raw_json=excluded.raw_json"]
     )
     values = [
         user_id,

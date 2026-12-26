@@ -21,7 +21,10 @@ from app.core.database import (
     clear_history,
     get_coaching_review,
     get_upcoming_plans,
+    get_garmin_daily_metrics,
     get_plan_for_date,
+    get_runalyze_daily_load,
+    get_training_loads,
     get_weekly_volume,
     insert_memory,
     get_all_active_memories,
@@ -39,6 +42,7 @@ from app.agents.coach.utils import (
     send_message_with_retry,
     build_zone_texts,
     build_agent_context,
+    calculate_acwr,
     calculate_training_phase,
     debug_log_prompt,
     get_formatted_weekly_context,
@@ -46,6 +50,8 @@ from app.agents.coach.utils import (
 from app.services.rag_memory import rag_db
 
 # [REFACTOR] Import builder functions
+from app.agents.coach.garmin_topics import format_recovery
+from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.runalyze_context import get_runalyze_text
 from app.agents.coach.prompts import (
     build_system_instruction,
@@ -56,9 +62,13 @@ from app.agents.coach.prompts import (
     build_memory_extraction_prompt,
 )
 from app.agents.coach.planning_tools import (
+    get_schedule,
+    move_workout,
     rebuild_weekly_plan,
     remove_race,
+    restore_garmin_plan,
     save_race,
+    undo_last_plan_change,
 )
 from app.agents.coach.receipts import (
     format_receipts,
@@ -171,6 +181,7 @@ _TOOLS_READ_ONLY = [
     get_volume_for_week,
     get_volume_summary,
     search_long_term_memory,
+    get_schedule,
 ]
 
 # Write tools: required when user wants to change schedule or weekly targets
@@ -181,6 +192,9 @@ _TOOLS_WRITE = [
     update_todays_plan,
     save_race,
     remove_race,
+    move_workout,
+    undo_last_plan_change,
+    restore_garmin_plan,
     rebuild_weekly_plan,
 ]
 
@@ -339,6 +353,15 @@ def _text_matches_keyword_list(text: str, keywords: tuple) -> bool:
 def _is_degenerate_response(text: str | None) -> bool:
     """Return True when the model returned nothing (thought-only or empty output)."""
     return not text or not text.strip()
+
+
+def _describe_acwr(user_id: str) -> str:
+    loads = get_training_loads(user_id)
+    own = calculate_acwr(
+        loads.get("acute_load_7d", 0), loads.get("chronic_load_28d", 0)
+    )
+    acwr = prefer_garmin_acwr(user_id, own)
+    return f"{acwr['acwr']} ({acwr['status']})"
 
 
 def handle_telegram_chat(chat_id: str, text: str, config: dict):
@@ -545,14 +568,19 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
         )
 
     if intent != "fast":
+        today_iso = datetime.now(tz).date().isoformat()
         shared_context = get_shared_context_block(
             datetime.now(tz).strftime("%A, %Y-%m-%d %H:%M:%S"),
             chat_id,
             phase_text,
             countdown_text,
-            "ACWR đang tính (Dùng tool check_training_status nếu cần)",
+            _describe_acwr(str(chat_id)),
             actual_volume,
             weekly_decision_context,
+            garmin_status_text=format_recovery(
+                get_garmin_daily_metrics(str(chat_id), today_iso),
+                get_runalyze_daily_load(str(chat_id), today_iso),
+            ),
             runalyze_text=get_runalyze_text(str(chat_id)),
             athlete_goal=config.get("current_goal", ""),
         )
