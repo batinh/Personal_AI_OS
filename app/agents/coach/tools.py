@@ -28,6 +28,7 @@ from app.agents.coach.receipts import record_receipt
 from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.utils import calculate_acwr
 from app.agents.coach.metrics_engine import build_run_metrics_block
+from app.agents.coach.run_facts import format_laps
 
 from app.core.logging_conf import get_module_logger
 
@@ -138,12 +139,8 @@ def get_run_full_details(activity_id: str) -> str:
     if meta.get("device_name"):
         lines.append(f"Thiết bị: {meta['device_name']}")
     if meta.get("splits"):
-        parts = []
-        for s in (meta["splits"] or [])[:10]:
-            pace = s.get("pace")
-            pace_str = f"{1000/(pace*60):.1f} min/km" if pace and pace > 0 else "N/A"
-            parts.append(f"{s.get('km', '?')}km @ {pace_str}")
-        lines.append("Splits: " + "; ".join(parts))
+        lines.append("Các lap (dài ngắn khác nhau, không phải từng km):")
+        lines.append(format_laps(meta))
     if meta.get("laps"):
         parts = []
         for lap in (meta["laps"] or [])[:5]:

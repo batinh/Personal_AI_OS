@@ -275,7 +275,7 @@ class TestBuildRunMetricsBlock:
             "aerobic_decoupling_pct": 3.2,
         }
         block = build_run_metrics_block(m, {})
-        assert "5.00" in block
+        assert "Avg pace: 5:00/km" in block
         assert "easy" in block
         assert "178" in block
 

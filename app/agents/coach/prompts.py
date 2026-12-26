@@ -466,7 +466,7 @@ def build_universal_run_analysis_prompt(
 {shared_context}
 
 [BÀI TẬP VỪA HOÀN THÀNH: {run_name}]
-- Tóm tắt Splits & HR: \n{meta_text}
+{meta_text}
 {metrics_section}
 
 [ĐỐI CHIẾU GIÁO ÁN]
