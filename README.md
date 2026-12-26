@@ -340,6 +340,7 @@ Runalyze has no push webhook: the scheduler polls every 15 minutes (`poll_new_ru
 |---|---|---|---|
 | `GET` | `/console` | HTTP Basic | Unified console: overview, training log, memory, settings, system |
 | `POST` | `/console/save` | HTTP Basic | Save configuration + reload scheduler |
+| `GET/PUT/DELETE` | `/console/coach/*` | HTTP Basic | Races, plan view, athlete profile and Garmin switch |
 | `GET` | `/console/test-email` | HTTP Basic | Send test email |
 | `POST` | `/console/toggle` | HTTP Basic | Pause/resume AI service |
 
