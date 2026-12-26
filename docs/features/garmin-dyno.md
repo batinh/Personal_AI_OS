@@ -1,6 +1,6 @@
 # Garmin × Coach Dyno: thiết kế lại
 
-Trạng thái: **phương án cuối, chờ lệnh bắt đầu** · 2026-12-26 · Thay phần Garmin trong
+Trạng thái: **đã duyệt, đang làm giai đoạn 1** · Issue: ISS-032 · 2026-12-26 · Thay phần Garmin trong
 [garmin-coach-planning](garmin-coach-planning.md), nối tiếp [dynamic-race-coach](dynamic-race-coach.md).
 
 ## 1. Kết luận
@@ -119,6 +119,7 @@ Runalyze nhận dữ liệu từ chính Garmin. Vì vậy: **Garmin cho biết �
 | Sẵn sàng marathon: marathon shape | **Runalyze** | Không có | Xét cả khối lượng và bài dài |
 | Dự báo thành tích | **Runalyze** | Garmin, nêu để tham khảo | Gần kết quả thật hơn |
 | Xu hướng VO2max | **Runalyze** | Garmin, không trộn thang đo | Đã có chuỗi dài |
+| Vùng nhịp tim 1–5 | **Garmin** | Tính từ LTHR | Giáo án đặt mục tiêu theo vùng trên đồng hồ. Z2 là 138–146 bpm, app từng nói 118–143 |
 | LTHR, FTP | **Config, VĐV xác nhận** | | Garmin lệch thì Dyno hỏi, không tự đổi |
 | Cảm giác, đau, bận, mong muốn | **VĐV qua Telegram** | | Đứng trên mọi con số |
 
@@ -146,11 +147,13 @@ flowchart LR
 
 | Thành phần | Trách nhiệm |
 |---|---|
-| `garmin/gateway.py` | Nơi duy nhất gọi Garmin: một phiên đăng nhập, danh sách hàm được phép, giãn nhịp, ngắt mạch |
-| `garmin/topics.py` | Danh mục chủ đề: hàm nào, chuẩn hóa ra sao, bao lâu thì cũ |
-| `garmin/sync.py` | Đồng bộ nền, nạp lịch sử theo lô, có thể chạy tiếp khi bị ngắt |
-| `garmin/calendar.py` | Ghép giáo án gốc với điều chỉnh của Dyno |
-| `garmin/publisher.py` | Ghi lên Garmin, đọc lại để kiểm tra, hoàn tác |
+| `app/agents/coach/garmin_client.py` | Nơi duy nhất gọi Garmin: phiên đăng nhập, danh sách hàm được phép, ngắt mạch |
+| `app/agents/coach/garmin_topics.py` | Chuẩn hóa phản hồi Garmin, hàm thuần |
+| `app/agents/coach/garmin_plan.py` | Đọc giáo án, dựng ngày tập, khối lượng tuần |
+| `app/core/plan_store.py` | Lịch hai lớp, ghi lại mỗi thay đổi, hoàn tác |
+| `app/agents/coach/load_source.py` | Một ACWR cho mọi luồng, có dự phòng |
+| `app/agents/coach/planning_tools.py` | Công cụ chat: dời, hoàn tác, về giáo án gốc, xem lịch |
+| Giai đoạn 2–3 | Danh mục chủ đề đọc, tìm lịch sử, ghi lên Garmin |
 
 **Vì sao không đưa cả trăm hàm cho AI.** Model chọn sai nhiều hơn, tốn token và khó kiểm soát quyền ghi.
 Dyno chỉ thấy bốn công cụ Garmin:
@@ -172,10 +175,11 @@ Không có giáo án Garmin thì Dyno tự lập như hiện nay.
 
 | Bảng | Nội dung |
 |---|---|
-| `garmin_snapshots` | Mỗi chủ đề mỗi ngày: giá trị chuẩn hóa, giờ lấy, trạng thái `ok / empty / error` |
-| `garmin_activities` | Tóm tắt lịch sử; ghép với bài Runalyze theo giờ bắt đầu để không trùng |
-| `plan_items` | Bài gốc từ Garmin, các bước, vai trò |
-| `plan_changes` | Mỗi điều chỉnh: trước, sau, lý do, trạng thái Garmin. Dùng cho hoàn tác |
+| `plan_items` | Bài gốc từ Garmin và các bước |
+| `training_plans` | Lịch hiệu lực mà mọi luồng đọc |
+| `plan_changes` | Mỗi điều chỉnh: trước, sau, lý do. Dùng cho hoàn tác |
+| `garmin_daily_metrics` | Sức khỏe mỗi ngày, thêm dải HRV nền, thời gian hồi phục, ACWR |
+| `garmin_activities` (giai đoạn 2) | Tóm tắt lịch sử, ghép với bài Runalyze theo giờ bắt đầu |
 
 Mọi bảng có `user_id`. Bảng cũ giữ nguyên trong lúc chuyển đổi.
 
