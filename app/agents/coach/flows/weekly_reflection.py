@@ -1,3 +1,4 @@
+from app.core.races import format_countdown
 from app.core.gemini_utils import DEFAULT_MODEL, GEMINI_API_VERSION
 from app.core.user_context import get_primary_user_id
 from datetime import datetime, timedelta
@@ -59,11 +60,7 @@ def generate_weekly_reflection(config: dict):
     race_distance_km = float(config.get("race_distance_km", 21.1))
     phase_info = calculate_training_phase(race_date_str, race_distance_km)
     phase_text = f"{phase_info['phase']} | Cycle: {phase_info['microcycle']}"
-    countdown_text = (
-        f"Còn {phase_info['weeks_left']} tuần đến ngày đua."
-        if race_date_str
-        else "Duy trì thể lực."
-    )
+    countdown_text = format_countdown(config, now.date())
 
     loads = get_training_loads(user_id_str)
     acwr_data = calculate_acwr(

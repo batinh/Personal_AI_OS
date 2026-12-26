@@ -215,14 +215,21 @@ def task_proactive_coach_check():
                 f"Nếu đang trong tuần tăng tải theo kế hoạch, mình sẽ theo dõi thêm cảm nhận sau bài."
             )
 
-        if 1 <= weeks_left <= 3:
+        # Remind once when a new taper week begins, not every day of the taper.
+        starts_taper_week = phase_info.get("days_left") == weeks_left * 7
+        if (
+            1 <= weeks_left <= 3
+            and starts_taper_week
+            and (phase_info.get("taper_factor", 1.0) < 1.0)
+        ):
             taper_label = {1: "Race Week", 2: "Tuần −2", 3: "Tuần −3"}.get(
                 weeks_left, ""
             )
             taper_pct = {1: "25%", 2: "50%", 3: "75%"}.get(weeks_left, "")
             alerts.append(
                 f"🏁 <b>Nhắc nhở Taper — {taper_label}</b>\n"
-                f"Còn {weeks_left} tuần đến ngày đua. Giảm khối lượng xuống còn {taper_pct} so với peak."
+                f"Còn {weeks_left} tuần đến ngày đua. Khối lượng nên về khoảng {taper_pct} mức đỉnh. "
+                f"Tuần này anh vướng gì thì nhắn mình chỉnh lịch nhé."
             )
 
         for msg in alerts:

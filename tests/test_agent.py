@@ -305,9 +305,11 @@ class TestHandleTelegramChat(unittest.TestCase):
         from app.agents.coach.agent import _classify_intent
 
         # Exact whitelist hits → fast
-        self.assertEqual(_classify_intent("ok"), "fast")
+        self.assertEqual(_classify_intent("hello"), "fast")
         self.assertEqual(_classify_intent("cảm ơn"), "fast")
-        self.assertEqual(_classify_intent("👍"), "fast")
+        # Acks may confirm a proposed plan change, so they need the full context
+        self.assertEqual(_classify_intent("ok"), "standard")
+        self.assertEqual(_classify_intent("👍"), "standard")
         # Non-whitelist (has punctuation or extra words) → standard (safe default)
         self.assertEqual(_classify_intent("Ok!"), "standard")
         self.assertEqual(_classify_intent("Cảm ơn nhé"), "standard")

@@ -11,6 +11,7 @@ from google.genai import types
 # [REFACTOR] Removed Pydantic models from here to comply with Single Responsibility Principle
 
 from app.core.gemini_utils import DEFAULT_MODEL, GEMINI_API_VERSION
+from app.core.races import format_countdown
 from app.core.user_context import get_primary_user_id
 from app.core.notification import send_telegram_msg, send_typing_action
 from app.core.gemini_utils import GeminiFailure, extract_text as _extract_gemini_text
@@ -53,6 +54,16 @@ from app.agents.coach.prompts import (
     build_chat_prompt,
     build_weekly_reflection_prompt,
     build_memory_extraction_prompt,
+)
+from app.agents.coach.planning_tools import (
+    rebuild_weekly_plan,
+    remove_race,
+    save_race,
+)
+from app.agents.coach.receipts import (
+    format_receipts,
+    start_receipts,
+    strip_claimed_receipts,
 )
 from app.agents.coach.tools import (
     update_todays_plan,
@@ -147,7 +158,7 @@ def _run_agentic_loop(chat_session, initial_message: str, max_rounds: int = 5) -
 
 
 # ==========================================
-# 🚀 PERFORMANCE: TOOL ROUTING BY INTENT
+# 🧰 CHAT TOOLS
 # ==========================================
 # Read-only tools: used for informational queries (no state changes)
 _TOOLS_READ_ONLY = [
@@ -168,51 +179,20 @@ _TOOLS_WRITE = [
     set_actual_weekly_target,
     save_bulk_workout_plan,
     update_todays_plan,
+    save_race,
+    remove_race,
+    rebuild_weekly_plan,
 ]
 
-# Keywords indicating the user wants to modify state (schedule/target changes)
-_WRITE_INTENT_KEYWORDS = [
-    "đổi",
-    "thay",
-    "hủy",
-    "nghỉ",
-    "bận",
-    "giảm",
-    "tăng",
-    "chốt",
-    "lên lịch",
-    "lưu",
-    "lập",
-    "tạo",
-    "kế hoạch",
-    "giáo án",
-    "lịch tập",
-    "set",
-    "update",
-    "change",
-    "cancel",
-    "reschedule",
-    "target",
-    "save",
-    "schedule",
-]
+# The model always sees every tool. Guessing write intent from keywords hid the write
+# tools from requests such as "Cập nhật plan" and from messages typed without accents.
+_CHAT_TOOLS = _TOOLS_READ_ONLY + _TOOLS_WRITE
+
+# Enough turns to follow a negotiation about the plan.
+_CHAT_HISTORY_LIMIT = 8
 
 # Dispatch map: Gemini tool name → Python callable (for agentic tool-call loop)
-_TOOL_DISPATCH: dict = {
-    "update_todays_plan": update_todays_plan,
-    "check_training_status": check_training_status,
-    "get_recent_workouts": get_recent_workouts,
-    "search_long_term_memory": search_long_term_memory,
-    "set_workout_plan": set_workout_plan,
-    "set_actual_weekly_target": set_actual_weekly_target,
-    "save_bulk_workout_plan": save_bulk_workout_plan,
-    "get_run_full_details": get_run_full_details,
-    "get_run_stream_csv": get_run_stream_csv,
-    "get_run_computed_metrics": get_run_computed_metrics,
-    "get_metric_trend": get_metric_trend,
-    "get_volume_for_week": get_volume_for_week,
-    "get_volume_summary": get_volume_summary,
-}
+_TOOL_DISPATCH: dict = {tool.__name__: tool for tool in _CHAT_TOOLS}
 
 COMMAND_ALIASES = {
     "/chap": "/accept",
@@ -232,31 +212,17 @@ def resolve_command(text: str) -> str:
     return COMMAND_ALIASES.get(stripped, text)
 
 
-def _select_tools_for_message(text: str) -> list:
-    """
-    Route to the minimal tool set needed for this message.
-    Read-only queries get fewer tools → smaller context → faster Gemini response.
-    """
-    text_lower = text.lower()
-    needs_write = any(kw in text_lower for kw in _WRITE_INTENT_KEYWORDS)
-    if needs_write:
-        return _TOOLS_READ_ONLY + _TOOLS_WRITE
-    return _TOOLS_READ_ONLY
-
-
 # ==========================================
 # ⚡ PERFORMANCE: FAST vs STANDARD PATH
 # ==========================================
 
 # Whitelist: only these exact messages go to the fast (no-context) path.
+# Acks such as "ok" are excluded: they often confirm a change the coach just proposed.
 # Everything else defaults to "standard" — wrong routing to fast breaks UX.
 _FAST_EXACT = frozenset(
     {
         "hi",
         "hello",
-        "ok",
-        "oke",
-        "okay",
         "thanks",
         "thank you",
         "cảm ơn",
@@ -265,14 +231,8 @@ _FAST_EXACT = frozenset(
         "chao",
         "xin chào",
         "xin chao",
-        "được",
-        "duoc",
-        "tốt",
-        "tot",
-        "👍",
         "🙏",
         "😊",
-        "✅",
     }
 )
 
@@ -515,9 +475,11 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
 
     # 1. Calculate Context (fast vs standard path)
     tz = pytz.timezone(os.getenv("TZ", "Asia/Ho_Chi_Minh"))
-    phase_info = calculate_training_phase(config.get("race_date", ""))
+    phase_info = calculate_training_phase(
+        config.get("race_date", ""), float(config.get("race_distance_km") or 21.1)
+    )
     phase_text = f"{phase_info['phase']} | Cycle: {phase_info['microcycle']}"
-    countdown_text = f"Còn {phase_info['weeks_left']} tuần đến Race."
+    countdown_text = format_countdown(config, datetime.now(tz).date())
 
     intent = _classify_intent(text)
     logger.info(f"[CHAT] Intent classified as '{intent}' for message: '{text[:50]}'")
@@ -625,10 +587,9 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
         model=config.get("model_name", DEFAULT_MODEL),
     )
 
+    receipts = start_receipts()
     try:
-        # [PERF] Use limit=3 for regular chat (~200-400 fewer tokens per call).
-        # Deep history queries are handled via search_long_term_memory tool instead.
-        raw_history = load_history_for_gemini(chat_id, limit=3)
+        raw_history = load_history_for_gemini(chat_id, limit=_CHAT_HISTORY_LIMIT)
         formatted_history = [
             {"role": m["role"], "parts": [{"text": m["parts"][0]}]} for m in raw_history
         ]
@@ -646,12 +607,6 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
                 {"role": "user", "parts": [{"text": current_turn_text}]}
             ]
 
-        # [PERF] Route to minimal tool set based on message intent
-        selected_tools = _select_tools_for_message(text)
-        logger.info(
-            f"[CHAT] Tool routing: {'WRITE' if len(selected_tools) > len(_TOOLS_READ_ONLY) else 'READ-ONLY'} ({len(selected_tools)} tools) for message: '{text[:50]}'"
-        )
-
         # Fast path caps output for greetings; standard path needs room for full answers
         max_tokens = 512 if intent == "fast" else 2000
         chat_session = client.chats.create(
@@ -660,7 +615,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
             config=types.GenerateContentConfig(
                 system_instruction=system_inst,
                 max_output_tokens=max_tokens,
-                tools=selected_tools,
+                tools=_CHAT_TOOLS,
                 thinking_config=types.ThinkingConfig(thinking_budget=0),
             ),
         )
@@ -699,7 +654,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
                 config=types.GenerateContentConfig(
                     system_instruction=standard_inst,
                     max_output_tokens=1200,
-                    tools=selected_tools,
+                    tools=_CHAT_TOOLS,
                     thinking_config=types.ThinkingConfig(thinking_budget=0),
                 ),
             )
@@ -707,21 +662,27 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
                 retry_session, formatted_history[-1]["parts"][0]["text"]
             )
 
+        reply = strip_claimed_receipts(reply)
+        if not reply and receipts:
+            reply = "Mình đã cập nhật theo ý anh."
         if not reply:
             logger.error(
                 "[CHAT] Both fast and retry paths returned empty — sending fallback."
             )
             reply = "⚠️ Coach Dyno không thể trả lời lúc này. Bạn thử hỏi lại theo cách khác nhé!"
 
+        reply += format_receipts(receipts)
         save_message(chat_id, "user", text)
         save_message(chat_id, "model", reply)
         send_telegram_msg(chat_id, reply)
     except Exception as e:
         logger.error(f"[TELEGRAM] Chat Error: {e}")
+        # Keep the request so the athlete can say "thử lại" without repeating it.
+        save_message(chat_id, "user", text)
         # [ZONE 3] User-facing notification remains in Vietnamese
         send_telegram_msg(
             chat_id,
-            f"⚠️ {GeminiFailure.from_error(e)}",
+            f"⚠️ {GeminiFailure.from_error(e)}{format_receipts(receipts)}",
         )
 
 

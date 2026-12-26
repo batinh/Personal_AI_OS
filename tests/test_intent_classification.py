@@ -14,8 +14,8 @@ class TestFastExactWhitelist:
     def test_greeting_hello(self):
         assert _classify_intent("hello") == "fast"
 
-    def test_greeting_ok(self):
-        assert _classify_intent("ok") == "fast"
+    def test_ack_ok_keeps_full_context(self):
+        assert _classify_intent("ok") == "standard"
 
     def test_greeting_thanks(self):
         assert _classify_intent("thanks") == "fast"
@@ -29,8 +29,8 @@ class TestFastExactWhitelist:
     def test_greeting_with_diacritics(self):
         assert _classify_intent("cảm ơn") == "fast"
 
-    def test_emoji_thumbsup(self):
-        assert _classify_intent("👍") == "fast"
+    def test_ack_thumbsup_keeps_full_context(self):
+        assert _classify_intent("👍") == "standard"
 
 
 class TestStandardKeywordRouting:

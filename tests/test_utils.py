@@ -137,11 +137,21 @@ class TestCalculateTrainingPhase(unittest.TestCase):
         self.assertEqual(result["phase"], "Base Phase")
         self.assertEqual(result["weeks_left"], 99)
 
-    def test_race_in_past_returns_race_week(self):
+    def test_race_in_past_moves_to_recovery(self):
         past = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
         result = calculate_training_phase(past)
-        self.assertEqual(result["phase"], "Race Week")
-        self.assertEqual(result["weeks_left"], 0)
+        self.assertIn("Recovery", result["phase"])
+        self.assertEqual(result["weeks_left"], 99)
+
+    def test_race_long_past_is_maintenance_not_race_week(self):
+        past = (datetime.now() - timedelta(days=160)).strftime("%Y-%m-%d")
+        result = calculate_training_phase(past, 42.2)
+        self.assertIn("Maintenance", result["phase"])
+        self.assertEqual(result["taper_factor"], 1.0)
+
+    def test_race_today_is_race_day(self):
+        result = calculate_training_phase(datetime.now().strftime("%Y-%m-%d"))
+        self.assertEqual(result["phase"], "Race Day")
 
     def test_base_phase_more_than_8_weeks(self):
         result = calculate_training_phase(self._future_date(14))
@@ -329,10 +339,10 @@ class TestCalculateTrImpGender(unittest.TestCase):
         self.assertIn("taper_factor", result)
         self.assertEqual(result["taper_factor"], 1.0)
 
-    def test_taper_factor_race_week_is_zero(self):
+    def test_no_taper_after_the_race(self):
         past = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
         result = calculate_training_phase(past)
-        self.assertEqual(result["taper_factor"], 0.0)
+        self.assertEqual(result["taper_factor"], 1.0)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -521,7 +531,8 @@ class TestSendMessageWithRetry(unittest.TestCase):
         result = send_message_with_retry(session, "hello")
         self.assertEqual(result, resp)
 
-    def test_retries_on_transient_503(self):
+    @patch("app.agents.coach.utils.time.sleep")
+    def test_retries_on_transient_503(self, _sleep):
         from app.agents.coach.utils import send_message_with_retry
         from unittest.mock import MagicMock
 
@@ -537,7 +548,8 @@ class TestSendMessageWithRetry(unittest.TestCase):
         self.assertEqual(result, good_resp)
         self.assertEqual(session.send_message.call_count, 2)
 
-    def test_raises_after_max_retries_exceeded(self):
+    @patch("app.agents.coach.utils.time.sleep")
+    def test_raises_after_max_retries_exceeded(self, _sleep):
         from app.agents.coach.utils import send_message_with_retry
 
         session = self._mock_session([Exception("503 Service Unavailable")] * 3)

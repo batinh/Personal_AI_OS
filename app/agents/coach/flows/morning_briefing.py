@@ -1,3 +1,4 @@
+from app.core.races import format_countdown, has_upcoming_race
 from app.core.gemini_utils import DEFAULT_MODEL, GEMINI_API_VERSION
 from app.core.user_context import get_primary_user_id
 from datetime import datetime, timedelta
@@ -144,11 +145,7 @@ def generate_morning_briefing(config: dict, weather_data: str = "N/A"):
     race_distance_km = float(config.get("race_distance_km", 21.1))
     phase_info = calculate_training_phase(race_date_str, race_distance_km)
     phase_text = f"{phase_info['phase']} | Cycle: {phase_info['microcycle']}"
-    countdown_text = (
-        f"Còn {phase_info['weeks_left']} tuần đến Race."
-        if race_date_str
-        else "Duy trì thể lực."
-    )
+    countdown_text = format_countdown(config, now.date())
 
     # Check if there's an active plan for this week
     has_active_plan = _has_active_plan_this_week(user_id_str)
@@ -255,7 +252,7 @@ def generate_morning_briefing(config: dict, weather_data: str = "N/A"):
         "hay dữ liệu chưa đồng bộ khi câu trả lời ảnh hưởng đến hôm nay. Dùng lại câu trả lời "
         "trong cuộc trò chuyện gần nhất, đừng nhắc lại cùng câu hỏi."
     )
-    if not race_date_str:
+    if not has_upcoming_race(config, now.date()):
         prompt += (
             "\nAnh đang ở giai đoạn duy trì, chưa có giải. Theo mục tiêu gần nhất của anh; "
             "nếu chưa rõ, hỏi anh muốn giữ điều gì khi chạy tuần này. Đừng yêu cầu chọn giải."
@@ -267,7 +264,7 @@ def generate_morning_briefing(config: dict, weather_data: str = "N/A"):
 
     # 3. Execution (Resilience Pattern)
     # Phase 3.5: Check if no active plan → show daily suggestion instead of LLM call
-    if not has_active_plan and race_date_str:
+    if not has_active_plan and has_upcoming_race(config, now.date()):
         try:
             # Check for pending plan (not yet accepted)
             days_since_monday = now.weekday()

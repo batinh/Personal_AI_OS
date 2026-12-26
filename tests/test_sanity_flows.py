@@ -20,6 +20,8 @@ Coverage goals:
 """
 
 import json
+from datetime import date, timedelta
+
 import pytest
 import unittest
 from unittest.mock import patch, MagicMock
@@ -40,7 +42,7 @@ def _make_config(**overrides):
         "user_profile": "Runner, 30yo",
         "max_hr": 180,
         "rest_hr": 50,
-        "race_date": "2026-12-01",
+        "race_date": (date.today() + timedelta(weeks=8)).isoformat(),
         "race_distance_km": 21.1,
     }
     cfg.update(overrides)

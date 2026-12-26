@@ -229,51 +229,6 @@ class TestGetTotalRunStats(unittest.TestCase):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 8. TOOL ROUTING (_select_tools_for_message)
-# ══════════════════════════════════════════════════════════════════════════════
-class TestToolRouting(unittest.TestCase):
-    """Verify the read-only vs write tool routing logic."""
-
-    def setUp(self):
-        from app.agents.coach.agent import (
-            _select_tools_for_message,
-            _TOOLS_READ_ONLY,
-            _TOOLS_WRITE,
-        )
-
-        self._select = _select_tools_for_message
-        self._read_count = len(_TOOLS_READ_ONLY)
-        self._write_count = len(_TOOLS_WRITE)
-
-    def test_informational_query_gets_read_only_tools(self):
-        tools = self._select("hôm nay tôi chạy được bao nhiêu km?")
-        self.assertEqual(len(tools), self._read_count)
-
-    def test_write_keyword_triggers_write_tools(self):
-        for keyword in [
-            "đổi lịch",
-            "hủy buổi chạy",
-            "tăng target",
-            "set target",
-            "chốt tuần này",
-        ]:
-            tools = self._select(keyword)
-            self.assertEqual(
-                len(tools),
-                self._read_count + self._write_count,
-                f"Expected write tools for keyword: '{keyword}'",
-            )
-
-    def test_mixed_message_with_write_keyword_gets_all_tools(self):
-        tools = self._select("tôi muốn thay đổi lịch chạy ngày mai")
-        self.assertEqual(len(tools), self._read_count + self._write_count)
-
-    def test_case_insensitive_routing(self):
-        tools = self._select("HỦY buổi chạy sáng nay")
-        self.assertEqual(len(tools), self._read_count + self._write_count)
-
-
-# ══════════════════════════════════════════════════════════════════════════════
 # 9. get_run_stream_csv
 # ══════════════════════════════════════════════════════════════════════════════
 class TestGetRunStreamCsv(unittest.TestCase):
@@ -665,18 +620,4 @@ class TestAgenticLoop(unittest.TestCase):
                 tool_fn.__name__,
                 _TOOL_DISPATCH,
                 f"Tool '{tool_fn.__name__}' missing from _TOOL_DISPATCH",
-            )
-
-    def test_write_keywords_trigger_write_tools(self):
-        from app.agents.coach.agent import (
-            _select_tools_for_message,
-            _TOOLS_READ_ONLY,
-            _TOOLS_WRITE,
-        )
-
-        write_len = len(_TOOLS_READ_ONLY) + len(_TOOLS_WRITE)
-        for kw in ["lưu", "lập kế hoạch", "tạo giáo án", "lịch tập tuần này", "save"]:
-            tools = _select_tools_for_message(kw)
-            self.assertEqual(
-                len(tools), write_len, f"Expected write tools for keyword '{kw}'"
             )

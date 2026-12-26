@@ -7,6 +7,7 @@ import math
 import os
 import pandas as pd
 
+from app.core.races import format_countdown, recovery_days_after
 from app.core.logging_conf import get_module_logger
 from app.core.timezone_utils import get_local_tz
 
@@ -366,10 +367,24 @@ def calculate_training_phase(
         race_date = datetime.strptime(race_date_str, "%Y-%m-%d").date()
 
         days_left = (race_date - today).days
-        if days_left <= 0:
+        if days_left < 0:
+            is_recovering = -days_left <= recovery_days_after(race_distance_km)
             return {
-                "phase": "Race Week",
+                "phase": (
+                    f"Recovery Phase ({-days_left} ngày sau giải)"
+                    if is_recovering
+                    else "Maintenance Phase (chưa có giải sắp tới)"
+                ),
+                "weeks_left": 99,
+                "days_left": days_left,
+                "microcycle": "Recovery" if is_recovering else "Load",
+                "taper_factor": 1.0,
+            }
+        if days_left == 0:
+            return {
+                "phase": "Race Day",
                 "weeks_left": 0,
+                "days_left": 0,
                 "microcycle": "Race",
                 "taper_factor": 0.0,
             }
@@ -415,6 +430,7 @@ def calculate_training_phase(
         return {
             "phase": f"{phase_name} (Còn {weeks_left} tuần)",
             "weeks_left": weeks_left,
+            "days_left": days_left,
             "microcycle": microcycle_type,
             "taper_factor": taper_factor,
         }
@@ -690,11 +706,7 @@ def build_agent_context(
     phase_info = calculate_training_phase(race_date_str, race_distance_km)
     phase_text = f"{phase_info['phase']} | Cycle: {phase_info['microcycle']}"
     taper_factor = phase_info.get("taper_factor", 1.0)
-    countdown_text = (
-        f"Còn {phase_info['weeks_left']} tuần đến ngày đua."
-        if race_date_str
-        else "Duy trì thể lực."
-    )
+    countdown_text = format_countdown(config, now.date())
 
     loads = get_training_loads(user_id)
     acwr_data = calculate_acwr(

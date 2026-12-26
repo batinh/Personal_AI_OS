@@ -3,11 +3,15 @@ import logging
 import os
 import shutil
 from copy import deepcopy
+from datetime import date
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import RLock
 import time
+from typing import Callable
 from dotenv import load_dotenv
+
+from app.core.races import roll_to_next_race
 
 _logger = logging.getLogger("config")
 
@@ -27,7 +31,15 @@ _CONFIG_CACHE_TTL: int = 60  # seconds
 
 def load_config() -> dict:
     with _lock:
-        return deepcopy(_load_config())
+        return roll_to_next_race(deepcopy(_load_config()), date.today())
+
+
+def update_config(change: Callable[[dict], dict]) -> dict:
+    """Apply ``change`` to the current config and save it without losing other writes."""
+    with _lock:
+        updated = change(load_config())
+        save_config(updated)
+        return updated
 
 
 def _load_config() -> dict:
