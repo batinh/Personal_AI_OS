@@ -20,11 +20,15 @@ from app.core.database import (
     has_active_plan_this_week,
     get_athlete_state,
     get_garmin_daily_metrics,
+    get_runalyze_daily_load,
     get_pending_weekly_plan,
     get_planned_weekly_volume,
 )
 from app.agents.coach.runalyze_context import get_runalyze_text
+from app.agents.coach.garmin_topics import format_recovery
+from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.utils import (
+    build_zone_texts,
     calculate_acwr,
     calculate_training_phase,
     debug_log_prompt,
@@ -139,6 +143,7 @@ def generate_morning_briefing(config: dict, weather_data: str = "N/A"):
     acwr_data = calculate_acwr(
         loads.get("acute_load_7d", 0), loads.get("chronic_load_28d", 0)
     )
+    acwr_data = prefer_garmin_acwr(user_id_str, acwr_data)
     actual_volume = get_weekly_volume(user_id_str, now)
 
     race_date_str = config.get("race_date", "")
@@ -165,17 +170,9 @@ def generate_morning_briefing(config: dict, weather_data: str = "N/A"):
 
     # Fetch Garmin wellness metrics to surface Training Status alongside ACWR.
     garmin_today = get_garmin_daily_metrics(user_id_str, now.strftime("%Y-%m-%d"))
-    garmin_status_text = ""
-    if garmin_today:
-        parts = []
-        if garmin_today.get("training_status"):
-            parts.append(garmin_today["training_status"])
-        if garmin_today.get("training_readiness_score") is not None:
-            parts.append(f"Readiness {garmin_today['training_readiness_score']}")
-        if garmin_today.get("hrv_status"):
-            parts.append(f"HRV {garmin_today['hrv_status']}")
-        if parts:
-            garmin_status_text = " | ".join(parts)
+    garmin_status_text = format_recovery(
+        garmin_today, get_runalyze_daily_load(user_id_str, now.strftime("%Y-%m-%d"))
+    )
 
     # Fetch short-term memory (last 5 interactions) to maintain conversation context
     raw_history = load_history_for_gemini(user_id_str, limit=5)
@@ -197,15 +194,22 @@ def generate_morning_briefing(config: dict, weather_data: str = "N/A"):
     rest_hr = int(config.get("rest_hr", 55))
     gender = config.get("gender", "male")
     taper_factor = phase_info.get("taper_factor", 1.0)
+    hr_zones_text, hr_zones_label, power_zones_text, pace_zones_text = build_zone_texts(
+        config
+    )
     system_inst = build_system_instruction(
         config.get("system_instruction", ""),
         config.get("user_profile", ""),
         max_hr,
         rest_hr,
         gender,
-        "",
-        "",
+        hr_zones_text,
+        pace_zones_text,
         taper_factor,
+        rftp_watts=int(config.get("rftp_watts", 0)),
+        lthr_bpm=int(config.get("lthr_bpm", 0)),
+        hr_zones_label=hr_zones_label,
+        power_zones_text=power_zones_text,
         chat_format=True,
     )
 

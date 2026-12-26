@@ -7,6 +7,7 @@ import math
 import os
 import pandas as pd
 
+from app.agents.coach.garmin_topics import format_zone_table
 from app.core.races import format_countdown, recovery_days_after
 from app.core.logging_conf import get_module_logger
 from app.core.timezone_utils import get_local_tz
@@ -538,20 +539,29 @@ _RETRYABLE_ERRORS = (
 )
 
 
+def build_hr_zones(config: dict) -> tuple[str, str]:
+    """Heart rate zone table and its label. The watch's own zones come first."""
+    floors = config.get("garmin_hr_zone_floors")
+    if floors:
+        return format_zone_table(floors), "THEO ĐỒNG HỒ GARMIN, 5 VÙNG"
+    lthr_bpm = int(config.get("lthr_bpm", 0))
+    if lthr_bpm > 0:
+        return (
+            format_lthr_zones_for_prompt(calculate_lthr_zones(lthr_bpm)),
+            f"JOE FRIEL — LTHR {lthr_bpm} bpm",
+        )
+    zones = calculate_hr_zones(
+        int(config.get("max_hr", 185)), int(config.get("rest_hr", 55))
+    )
+    return format_hr_zones_for_prompt(zones), "KARVONEN — HRR"
+
+
 def build_zone_texts(config: dict) -> tuple[str, str, str, str]:
     """Compute HR, power, and pace zone texts from config for prompt injection."""
-    max_hr = int(config.get("max_hr", 185))
-    rest_hr = int(config.get("rest_hr", 55))
-    lthr_bpm = int(config.get("lthr_bpm", 0))
     rftp_watts = int(config.get("rftp_watts", 0))
     threshold_pace = int(config.get("threshold_pace_per_km", 0))
 
-    if lthr_bpm > 0:
-        hr_zones_text = format_lthr_zones_for_prompt(calculate_lthr_zones(lthr_bpm))
-        hr_zones_label = f"JOE FRIEL — LTHR {lthr_bpm} bpm"
-    else:
-        hr_zones_text = format_hr_zones_for_prompt(calculate_hr_zones(max_hr, rest_hr))
-        hr_zones_label = "KARVONEN — HRR"
+    hr_zones_text, hr_zones_label = build_hr_zones(config)
 
     power_zones_text = (
         format_power_zones_for_prompt(calculate_power_zones(rftp_watts))
@@ -691,6 +701,7 @@ def build_agent_context(
 ) -> AgentContext:
     """Single Source of Truth for gathering and formatting agent context for all flows."""
     from app.core.database import get_training_loads, get_weekly_volume
+    from app.agents.coach.load_source import prefer_garmin_acwr
     from app.agents.coach.runalyze_context import get_runalyze_text
     from app.agents.coach.prompts import (
         build_system_instruction,
@@ -712,6 +723,7 @@ def build_agent_context(
     acwr_data = calculate_acwr(
         loads.get("acute_load_7d", 0), loads.get("chronic_load_28d", 0)
     )
+    acwr_data = prefer_garmin_acwr(user_id, acwr_data)
     acwr_text = f"{acwr_data['acwr']} ({acwr_data['status']})"
     actual_volume = get_weekly_volume(user_id, now)
     weekly_decision_context = get_formatted_weekly_context(user_id)
@@ -720,12 +732,7 @@ def build_agent_context(
     max_hr = int(config.get("max_hr", 185))
     rest_hr = int(config.get("rest_hr", 55))
     lthr_bpm = int(config.get("lthr_bpm", 0))
-    if lthr_bpm > 0:
-        hr_zones_text = format_lthr_zones_for_prompt(calculate_lthr_zones(lthr_bpm))
-        hr_zones_label = f"JOE FRIEL — LTHR {lthr_bpm} bpm"
-    else:
-        hr_zones_text = format_hr_zones_for_prompt(calculate_hr_zones(max_hr, rest_hr))
-        hr_zones_label = "KARVONEN — HRR"
+    hr_zones_text, hr_zones_label = build_hr_zones(config)
 
     # Compute Power zones (Stryd) — only when rftp_watts is configured
     rftp_watts = int(config.get("rftp_watts", 0))

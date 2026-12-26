@@ -15,6 +15,7 @@ from app.core.database import (
     get_planned_weekly_volume,
 )
 from app.agents.coach.runalyze_context import get_runalyze_text
+from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.utils import (
     calculate_acwr,
     calculate_training_phase,
@@ -66,6 +67,7 @@ def generate_weekly_reflection(config: dict):
     acwr_data = calculate_acwr(
         loads.get("acute_load_7d", 0), loads.get("chronic_load_28d", 0)
     )
+    acwr_data = prefer_garmin_acwr(user_id_str, acwr_data)
     actual_volume = get_weekly_volume(user_id_str, now)
     weekly_decision_context = get_formatted_weekly_context(user_id_str)
 

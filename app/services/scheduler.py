@@ -3,18 +3,24 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 import pytz
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.core.user_context import get_primary_user_id
 from app.core.config import load_config
 from app.core.database import (
+    get_garmin_daily_metrics,
+    get_runalyze_daily_load,
     get_training_loads,
+    has_morning_briefing,
     get_activities_needing_analysis,
     get_run_activity_raw,
 )
 from app.core.notification import send_telegram_msg
 from app.agents.coach.harvest import harvest_data, poll_new_runs
+from app.agents.coach.garmin_plan import sync_garmin_plan
+from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.utils import calculate_acwr, calculate_training_phase
+from app.core.plan_store import get_base_items
 from app.services.backup import perform_backup
 from app.core.gemini_utils import GeminiFailure
 from app.agents.coach.agent import (
@@ -37,6 +43,7 @@ logger = get_module_logger("scheduler")
 TZ_VN = pytz.timezone(os.getenv("TZ", "Asia/Ho_Chi_Minh"))
 
 
+_BRIEFING_MAX_WAIT_MIN = 90
 _SESSION_DEFAULTS = {
     "morning": "06:30",
     "afternoon": "17:30",
@@ -88,6 +95,48 @@ def task_morning_briefing():
         generate_morning_briefing(config, weather_info)
     except Exception as e:
         logger.error("[SCHEDULER] task_morning_briefing failed: %s", e, exc_info=True)
+
+
+def _is_sleep_synced(user_id: str, today: str) -> bool:
+    row = get_garmin_daily_metrics(user_id, today) or {}
+    return bool(row.get("sleep_duration_sec"))
+
+
+def task_briefing_when_awake():
+    """Send one briefing a day, once last night's sleep is in, or at the deadline.
+
+    Runs every ten minutes in the morning window. Garmin only has the night after the
+    athlete wakes up and the watch syncs, so a fixed hour misses it.
+    """
+    try:
+        user_id = str(get_primary_user_id() or "")
+        if not user_id:
+            return
+        now = datetime.now(TZ_VN)
+        start_text = (load_config().get("scheduler") or {}).get("briefing_time")
+        hour, minute = map(int, (start_text or "05:00").split(":"))
+        start = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if now < start or has_morning_briefing(user_id, now):
+            return
+
+        today = now.date().isoformat()
+        if not _is_sleep_synced(user_id, today):
+            get_garmin_client().fetch_and_store_daily_metrics(user_id)
+        is_late = now >= start + timedelta(minutes=_BRIEFING_MAX_WAIT_MIN)
+        if not _is_sleep_synced(user_id, today) and not is_late:
+            return
+
+        try:
+            sync_garmin_plan(user_id)
+        except Exception as e:
+            logger.warning("[SCHEDULER] Briefing uses the stored plan: %s", e)
+        if not get_runalyze_daily_load(user_id, today):
+            get_runalyze_client().fetch_and_store_daily_load(user_id)
+        task_morning_briefing()
+    except Exception as e:
+        logger.error(
+            "[SCHEDULER] task_briefing_when_awake failed: %s", e, exc_info=True
+        )
 
 
 # ==========================================
@@ -193,7 +242,8 @@ def task_proactive_coach_check():
 
         config = load_config()
         loads = get_training_loads(str(chat_id))
-        acwr = calculate_acwr(loads["acute_load_7d"], loads["chronic_load_28d"])["acwr"]
+        own = calculate_acwr(loads["acute_load_7d"], loads["chronic_load_28d"])
+        acwr = prefer_garmin_acwr(str(chat_id), own)["acwr"]
         race_distance_km = float(config.get("race_distance_km", 21.1))
         phase_info = calculate_training_phase(
             config.get("race_date", ""), race_distance_km
@@ -276,6 +326,7 @@ def task_garmin_sync():
         logger.info("[SCHEDULER] Syncing Garmin daily metrics...")
         garmin = get_garmin_client()
         garmin.fetch_and_store_daily_metrics(user_id)
+        sync_garmin_plan(user_id, garmin)
     except Exception as e:
         logger.error("[SCHEDULER] task_garmin_sync failed: %s", e, exc_info=True)
 
@@ -374,6 +425,10 @@ def task_auto_reschedule():
         from datetime import date, timedelta
         from app.core.database import get_db
 
+        # With a Garmin plan the morning conversation decides, not a late-night job.
+        today_iso = date.today().isoformat()
+        if get_base_items(user_id, today_iso, today_iso):
+            return
         logger.info("[SCHEDULER] Running auto-reschedule check...")
 
         with get_db() as conn:
@@ -696,8 +751,8 @@ def setup_jobs():
     harv_min = str(sched_cfg.get("harvest_minute", "15"))
 
     scheduler.add_job(
-        task_morning_briefing,
-        CronTrigger(hour=bh, minute=bm, timezone=TZ_VN),
+        task_briefing_when_awake,
+        CronTrigger(minute="*/10", hour=f"{bh}-{min(bh + 2, 23)}", timezone=TZ_VN),
         id="briefing",
         replace_existing=True,
     )

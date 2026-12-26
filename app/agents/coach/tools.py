@@ -17,6 +17,7 @@ from app.core.database import (
     get_monthly_volume,
     get_yearly_volume,
 )
+from app.core.plan_store import track_changes
 from app.core.user_context import get_primary_user_id
 from app.services.rag_memory import rag_db
 from app.services.stream_storage import (
@@ -24,6 +25,7 @@ from app.services.stream_storage import (
     get_stream_arrays,
 )
 from app.agents.coach.receipts import record_receipt
+from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.utils import calculate_acwr
 from app.agents.coach.metrics_engine import build_run_metrics_block
 
@@ -41,15 +43,16 @@ def _save_day(
     target_distance_km: float,
 ) -> str:
     """Write one day and record a receipt only when the database confirms it."""
-    result = update_daily_plan(
-        str(user_id),
-        target_date,
-        workout_title,
-        description,
-        status="Pending",
-        workout_type=workout_type or None,
-        target_distance_km=target_distance_km if target_distance_km >= 0 else None,
-    )
+    with track_changes(str(user_id), [target_date], workout_title):
+        result = update_daily_plan(
+            str(user_id),
+            target_date,
+            workout_title,
+            description,
+            status="Pending",
+            workout_type=workout_type or None,
+            target_distance_km=target_distance_km if target_distance_km >= 0 else None,
+        )
     if result.startswith("✅"):
         record_receipt(f"{target_date}: {html.escape(workout_title)}")
     return result
@@ -91,6 +94,7 @@ def check_training_status(user_id: str) -> str:
     acwr_data = calculate_acwr(
         loads.get("acute_load_7d", 0), loads.get("chronic_load_28d", 0)
     )
+    acwr_data = prefer_garmin_acwr(str(user_id), acwr_data)
     return f"ACWR: {acwr_data['acwr']} ({acwr_data['status']}) | Acute Load: {loads.get('acute_load_7d')} | Chronic: {loads.get('chronic_load_28d')}"
 
 
@@ -384,6 +388,34 @@ def get_volume_summary(user_id: str, period: str, year: int, month: int = 0) -> 
     return "\n".join(lines)
 
 
+def _save_entries(user_id: str, entries: list[dict]) -> tuple[int, list[str]]:
+    saved, errors = 0, []
+    for entry in entries:
+        date = entry.get("date", "")
+        title = entry.get("workout_title", "")
+        desc = entry.get("description", "")
+        if not date or not title:
+            errors.append(f"Bỏ qua entry thiếu date/title: {entry}")
+            continue
+        result = update_daily_plan(
+            str(user_id),
+            date,
+            title,
+            desc,
+            status="Pending",
+            workout_type=entry.get("workout_type"),
+            target_distance_km=entry.get("target_distance_km"),
+            target_pace_range=entry.get("target_pace_range"),
+            target_hr_zone=entry.get("target_hr_zone"),
+            rpe_target=entry.get("rpe_target"),
+        )
+        if result.startswith("✅"):
+            saved += 1
+        else:
+            errors.append(result)
+    return saved, errors
+
+
 def save_bulk_workout_plan(user_id: str, plan_json: str) -> str:
     """
     [TOOL] Save a multi-day training schedule in one call.
@@ -410,30 +442,10 @@ def save_bulk_workout_plan(user_id: str, plan_json: str) -> str:
     if not isinstance(entries, list) or not entries:
         return "❌ plan_json phải là mảng JSON không rỗng."
 
-    saved, errors = 0, []
-    for entry in entries:
-        date = entry.get("date", "")
-        title = entry.get("workout_title", "")
-        desc = entry.get("description", "")
-        if not date or not title:
-            errors.append(f"Bỏ qua entry thiếu date/title: {entry}")
-            continue
-        result = update_daily_plan(
-            str(user_id),
-            date,
-            title,
-            desc,
-            status="Pending",
-            workout_type=entry.get("workout_type"),
-            target_distance_km=entry.get("target_distance_km"),
-            target_pace_range=entry.get("target_pace_range"),
-            target_hr_zone=entry.get("target_hr_zone"),
-            rpe_target=entry.get("rpe_target"),
-        )
-        if result.startswith("✅"):
-            saved += 1
-        else:
-            errors.append(result)
+    entries = [e for e in entries if isinstance(e, dict)]
+    dates = sorted({e["date"] for e in entries if e.get("date")})
+    with track_changes(str(user_id), dates, "Giáo án VĐV gửi"):
+        saved, errors = _save_entries(user_id, entries)
 
     summary = f"✅ Đã lưu {saved}/{len(entries)} ngày vào lịch tập."
     if saved:

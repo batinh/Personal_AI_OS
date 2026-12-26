@@ -2,6 +2,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Optional, get_args
 
+from app.core.plan_store import get_base_items
 from app.core.races import format_countdown, parse_race_date
 from app.core.timezone_utils import get_local_tz
 from app.core.gemini_utils import DEFAULT_MODEL, GEMINI_API_VERSION
@@ -21,6 +22,8 @@ from app.core.database import (
     update_weekly_plan_status,
     get_db,
 )
+from app.agents.coach.garmin_plan import format_week_overview
+from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.runalyze_context import (
     RUNALYZE_MAX_STALE_DAYS,
     format_runalyze_prognosis,
@@ -44,7 +47,7 @@ def _current_week_monday() -> str:
     return (today - timedelta(days=today.weekday())).strftime("%Y-%m-%d")
 
 
-def _upcoming_monday() -> str:
+def upcoming_monday() -> str:
     """Return the Monday of the week that is about to start.
 
     On Sunday the scheduler generates next week's plan, so we return next Monday.
@@ -69,7 +72,8 @@ def _calculate_acwr(user_id: str) -> float:
                 (user_id,),
             ).fetchone()[0]
         chronic_weekly = chronic_28 / 4 if chronic_28 > 0 else 1.0
-        return round(acute / chronic_weekly, 3) if chronic_weekly > 0 else 1.0
+        own = round(acute / chronic_weekly, 3) if chronic_weekly > 0 else 1.0
+        return prefer_garmin_acwr(user_id, {"acwr": own})["acwr"]
     except Exception as e:
         logger.warning(f"[WEEKLY_PLAN] ACWR calc error: {e}")
         return 1.0
@@ -232,13 +236,16 @@ Giai đoạn: {context.get("phase", "")}
 - HR max {config.get("max_hr", 185)} | HR nghỉ {config.get("rest_hr", 55)} | LTHR {config.get("lthr_bpm", 160)}
 {_readiness_gate_instruction(context.get("readiness_score"))}{recovery_line}
 
+## GIÁO ÁN GARMIN GỐC CỦA TUẦN
+{context.get("garmin_plan") or "Không có"}
+Nếu có giáo án gốc: giữ tên bài, cấu trúc và zone của nó, chỉ đổi phần cần đổi theo yêu cầu.
+
 ## NGÀY ĐÃ CHỐT, GIỮ NGUYÊN
 {locked_text}
 
 ## CÁCH XẾP LỊCH
 - Khối lượng tham khảo: khoảng {context.get("guide_km")} km ({context.get("guide_reason", "")}). Đây là điểm xuất phát; lệch đi khi yêu cầu, thể trạng hoặc bài đã chạy cho thấy nên khác, và nói rõ lý do.
 - Thói quen: khoảng {setup.get("training_days_per_week") or "4-5"} buổi mỗi tuần. Giữ nhịp tuần mà VĐV đang chạy thật.
-- Nếu tên buổi có mã tuần/ngày (ví dụ W13D6), VĐV đang theo một giáo án khác. Nối tiếp nhịp của giáo án đó, chỉ chỉnh chỗ cần chỉnh.
 - Thường có tối đa {_MAX_QUALITY_PER_WEEK} bài chất lượng, xen ngày nhẹ, có ít nhất một ngày nghỉ. Long Run đặt vào ngày VĐV tiện.
 - Nếu trong tuần có ngày thi đấu, đặt workout_type là "Race" đúng ngày đó.
 - Khi yêu cầu có rủi ro, vẫn tìm phương án gần nhất với điều VĐV muốn và nêu đánh đổi trong recovery_warning. Chỉ không xếp bài nặng khi VĐV đang ốm, đau hoặc chấn thương.
@@ -301,6 +308,14 @@ def _gather_plan_context(
         "week_start_date": monday.isoformat(),
         "athlete_request": athlete_request,
         "locked_days": locked,
+        "garmin_plan": "\n".join(
+            f"- {i['date']}: {i['title']} ({i['structure']})"
+            for i in get_base_items(
+                user_id,
+                monday.isoformat(),
+                (monday + timedelta(days=6)).isoformat(),
+            )
+        ),
         "races": format_countdown(config, today),
         "phase": build_agent_context(user_id, config).phase_text,
         "review": get_coaching_review(user_id, datetime.now(get_local_tz())),
@@ -333,8 +348,19 @@ def generate_weekly_plan(
     replace=True rebuilds an existing week around ``athlete_request``; past and
     completed days always stay as they are. Returns None when nothing was saved.
     """
-    week_start = week_start or _upcoming_monday()
+    week_start = week_start or upcoming_monday()
     monday = date.fromisoformat(week_start)
+
+    # The athlete's Garmin plan is the plan. The job only shows the week ahead.
+    if not replace and get_base_items(
+        user_id, week_start, (monday + timedelta(days=6)).isoformat()
+    ):
+        if notify:
+            send_telegram_msg(
+                get_primary_user_id(), format_week_overview(user_id, monday)
+            )
+        logger.info(f"[WEEKLY_PLAN] Following the Garmin plan for {week_start}")
+        return None
 
     if not replace and (
         get_pending_weekly_plan(user_id, week_start)
