@@ -120,7 +120,7 @@ class TestSplitsAndMeta:
             ],
             streams,
         )
-        assert out[0] == {"km": 1, "pace": 2.5, "hr": 105}
+        assert out[0] == {"km": 1, "distance_km": 1, "pace": 2.5, "hr": 105}
         assert out[1]["pace"] == 4.0 and out[1]["hr"] == 155
 
     def test_split_hr_zero_without_streams(self):

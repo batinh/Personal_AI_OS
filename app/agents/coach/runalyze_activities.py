@@ -119,7 +119,10 @@ def _split_hr(streams: Optional[dict], start_km: float, end_km: float) -> int:
 
 
 def to_splits_summary(splits: list, rz_streams: Optional[dict]) -> list:
-    """Runalyze splits -> [{km, pace (m/s), hr}] as produced from Strava splits_metric."""
+    """Runalyze laps -> [{km, distance_km, pace (m/s), hr}].
+
+    ``km`` is the lap number, kept under its old name for stored rows.
+    """
     out, start_km = [], 0.0
     for s in splits or []:
         end_km = start_km + (s.get("distance") or 0)
@@ -127,6 +130,7 @@ def to_splits_summary(splits: list, rz_streams: Optional[dict]) -> list:
         out.append(
             {
                 "km": s.get("index"),
+                "distance_km": round(s.get("distance") or 0, 2),
                 "pace": round(METERS_PER_KM / pace_s_per_km, 3) if pace_s_per_km else 0,
                 "hr": _split_hr(rz_streams, start_km, end_km),
             }

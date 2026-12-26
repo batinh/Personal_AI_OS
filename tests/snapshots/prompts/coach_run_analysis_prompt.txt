@@ -4,7 +4,6 @@
 - Phase: Build
 
 [BÀI TẬP VỪA HOÀN THÀNH: Tempo Run 10km]
-- Tóm tắt Splits & HR: 
 Distance: 10.2km | Avg Pace: 4:55/km | Avg HR: 165 | TRIMP: 95 | Cadence: 178spm
 
 [RUNNING SCIENCE METRICS]

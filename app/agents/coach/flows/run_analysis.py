@@ -35,6 +35,7 @@ from app.agents.coach.prompts import (
 )
 from app.agents.coach.tools import update_todays_plan, set_actual_weekly_target
 from app.agents.coach.metrics_engine import build_run_metrics_block
+from app.agents.coach.run_facts import format_run_facts
 from app.agents._prompt_telemetry import log_prompt_metrics
 from app.core.schemas import RunAnalysisResult
 from app.core.database import get_training_loads, get_weekly_volume
@@ -162,12 +163,7 @@ def analyze_run_with_gemini(
         weekly_decision_context,
     )
 
-    meta_text = "\n".join(
-        [
-            f"Km {s['km']}: {s['pace']:.2f} m/s | HR {int(s['hr'])}"
-            for s in meta_data.get("splits", [])
-        ]
-    )
+    meta_text = format_run_facts(meta_data)
 
     # Load pre-computed metrics block (computed at webhook time, stored in DB)
     raw_metrics = get_run_metrics_from_db(activity_id, user_id_str)

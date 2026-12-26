@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
+from app.agents.coach.run_facts import format_pace
 from app.core.logging_conf import get_module_logger
 
 logger = get_module_logger("coach")
@@ -686,12 +687,15 @@ def build_run_metrics_block(metrics: Dict[str, Any], config: Dict[str, Any]) -> 
         else:
             lines.append(f"{label}: {val}{unit}")
 
+    def _pace(value: Any) -> Any:
+        return format_pace(value) if value is not None else None
+
     wt = metrics.get("workout_type_detected")
     if wt:
         lines.append(f"Workout type: {wt}")
 
-    _add("Avg pace", metrics.get("avg_pace_min_km"), " min/km", ".2f")
-    _add("GAP", metrics.get("grade_adjusted_pace_min_km"), " min/km", ".2f")
+    _add("Avg pace", _pace(metrics.get("avg_pace_min_km")), "/km")
+    _add("GAP", _pace(metrics.get("grade_adjusted_pace_min_km")), "/km")
     _add("Avg cadence", metrics.get("avg_cadence_spm"), " spm", ".0f")
     _add("Stride length", metrics.get("avg_stride_length_m"), " m", ".2f")
     _add("Aerobic decoupling", metrics.get("aerobic_decoupling_pct"), "%", ".1f")
@@ -718,7 +722,7 @@ def build_run_metrics_block(metrics: Dict[str, Any], config: Dict[str, Any]) -> 
     reps = metrics.get("interval_reps_count")
     if reps is not None and wt in ("interval", "sprint", "tempo"):
         lines.append(f"Reps: {reps}")
-        _add("Rep avg pace", metrics.get("interval_avg_pace_min_km"), " min/km", ".2f")
+        _add("Rep avg pace", _pace(metrics.get("interval_avg_pace_min_km")), "/km")
         _add(
             "Rep consistency", metrics.get("interval_pace_consistency_pct"), "%", ".1f"
         )
