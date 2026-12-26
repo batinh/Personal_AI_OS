@@ -1,7 +1,7 @@
 from app.core.races import format_countdown
 from app.core.gemini_utils import DEFAULT_MODEL, GEMINI_API_VERSION, GeminiFailure
 from app.core.user_context import get_primary_user_id
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from app.core.timezone_utils import get_local_tz
 
 from google import genai
@@ -14,6 +14,7 @@ from app.core.database import (
     update_plan_status,
     get_run_metrics_from_db,
 )
+from app.core.plan_store import get_effective_days
 from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.utils import (
     build_zone_texts,
@@ -44,6 +45,22 @@ logger = get_module_logger("coach")
 client = genai.Client(
     http_options=types.HttpOptions(api_version=GEMINI_API_VERSION, timeout=120000)
 )  # 120s in ms
+
+
+NEXT_DAYS_IN_REPORT = 3
+
+
+def _describe_next_days(user_id: str, run_date: str) -> str:
+    """Workouts scheduled after the run, so the report quotes them, not guesses."""
+    start = date.fromisoformat(run_date) + timedelta(days=1)
+    end = start + timedelta(days=NEXT_DAYS_IN_REPORT - 1)
+    days = get_effective_days(user_id, start.isoformat(), end.isoformat())
+    if not days:
+        return "Chưa có lịch cho các ngày sau buổi này. Không tự đặt ra bài."
+    return "\n".join(
+        f"- {day['date']}: {day['workout_title']}. {day['description'] or ''}".rstrip()
+        for day in days
+    )
 
 
 def analyze_run_with_gemini(
@@ -109,6 +126,10 @@ def analyze_run_with_gemini(
             )
     if plan_deviation_note:
         plan_context += plan_deviation_note
+    plan_context += (
+        "\n\n[LỊCH NGAY SAU BUỔI NÀY]\n"
+        f"{_describe_next_days(user_id_str, run_date_str)}"
+    )
 
     # 2. BUILD PROMPT (Lego Architecture)
     max_hr = int(config.get("max_hr", 185))

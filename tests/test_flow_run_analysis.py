@@ -225,5 +225,28 @@ class TestAnalyzeRunWithGemini(unittest.TestCase):
             self._stop(patchers)
 
 
+class TestNextDaysInReport(unittest.TestCase):
+    _TARGET = "app.agents.coach.flows.run_analysis.get_effective_days"
+
+    def test_quotes_the_days_after_the_run(self):
+        from app.agents.coach.flows.run_analysis import _describe_next_days
+
+        day = {
+            "date": "2027-01-01",
+            "workout_title": "Easy Run",
+            "description": "40 phút Z2",
+        }
+        with patch(self._TARGET, return_value=[day]) as days:
+            text = _describe_next_days("u1", "2026-12-31")
+        days.assert_called_once_with("u1", "2027-01-01", "2027-01-03")
+        self.assertEqual(text, "- 2027-01-01: Easy Run. 40 phút Z2")
+
+    def test_says_so_when_nothing_is_scheduled(self):
+        from app.agents.coach.flows.run_analysis import _describe_next_days
+
+        with patch(self._TARGET, return_value=[]):
+            self.assertIn("Chưa có lịch", _describe_next_days("u1", "2026-12-31"))
+
+
 if __name__ == "__main__":
     unittest.main()
