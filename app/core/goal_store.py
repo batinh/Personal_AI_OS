@@ -82,16 +82,15 @@ def get_garmin_prediction(
     user_id: str, on: date, distance: str, max_age_days: int
 ) -> Optional[float]:
     """Latest prediction in seconds made on ``on`` or shortly before."""
-    column = _DISTANCE_COLUMNS[distance]
     with get_db() as conn:
         _ensure_schema(conn)
-        row = conn.execute(
-            f"""SELECT {column} FROM garmin_predictions WHERE user_id=?
-                AND date BETWEEN ? AND ? AND {column} IS NOT NULL
-                ORDER BY date DESC LIMIT 1""",
+        rows = conn.execute(
+            """SELECT half_sec, full_sec FROM garmin_predictions WHERE user_id=?
+               AND date BETWEEN ? AND ? ORDER BY date DESC""",
             (user_id, (on - timedelta(days=max_age_days)).isoformat(), on.isoformat()),
-        ).fetchone()
-    return row[0] if row else None
+        ).fetchall()
+    column = _DISTANCE_COLUMNS[distance]
+    return next((row[column] for row in rows if row[column]), None)
 
 
 def save_goal_confidence(
