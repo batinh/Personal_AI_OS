@@ -442,8 +442,8 @@ def save_run_activity(user_id: str, activity_data: dict):
             raise ValueError("Activity owner does not match existing record")
 
 
-def update_run_gcs_score(activity_id: str, user_id: str, gcs_score: int):
-    """Update GCS score, automatically creating a placeholder if the run hasn't been Harvested yet."""
+def update_run_gcs_score(activity_id: str, user_id: str, gcs_score: Optional[int]):
+    """Mark a run analysed and keep the GCS of that day, if there was one."""
     try:
         conn = get_db_connection()
         c = conn.cursor()
@@ -978,7 +978,7 @@ def get_recent_runs_log(user_id: str, limit: int = 10) -> str:
         c = conn.cursor()
         c.execute(
             """
-            SELECT start_date, name, distance_km, trimp_score, gcs_score 
+            SELECT start_date, name, distance_km, trimp_score
             FROM run_activities 
             WHERE user_id = ? ORDER BY start_date DESC LIMIT ?
         """,
@@ -992,11 +992,8 @@ def get_recent_runs_log(user_id: str, limit: int = 10) -> str:
         log_lines = []
         for r in rows:
             date_str = r["start_date"][:10] if r["start_date"] else "N/A"
-            gcs_text = (
-                f" | GCS: {r['gcs_score']}%" if r["gcs_score"] is not None else ""
-            )
             log_lines.append(
-                f"- {date_str}: {r['name']} | {r['distance_km']}km | TRIMP Load: {r['trimp_score']}{gcs_text}"
+                f"- {date_str}: {r['name']} | {r['distance_km']}km | TRIMP Load: {r['trimp_score']}"
             )
         return "\n".join(log_lines)
     except Exception as e:

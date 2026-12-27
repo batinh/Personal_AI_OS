@@ -31,6 +31,7 @@ from app.core.database import (
     set_athlete_state,
 )
 from app.agents.coach.setup_flow import is_setup_in_progress, advance_setup, start_setup
+from app.agents.coach.goal_assessor import get_goal_confidence
 from app.agents.coach.flows.weekly_plan_generation import (
     generate_weekly_plan,
 )
@@ -183,6 +184,7 @@ _TOOLS_READ_ONLY = [
     get_volume_summary,
     search_long_term_memory,
     get_schedule,
+    get_goal_confidence,
 ]
 
 # Write tools: required when user wants to change schedule or weekly targets
@@ -450,6 +452,10 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
         )
         return
 
+    if text.strip().lower() == "/gcs":
+        send_telegram_msg(chat_id, get_goal_confidence())
+        return
+
     # [2g] /accept — no longer needed; plans are auto-saved on generation
     if text.strip().lower() in ["/accept", "/chap"]:
         send_telegram_msg(
@@ -544,7 +550,7 @@ def handle_telegram_chat(chat_id: str, text: str, config: dict):
     # local facts are always injected so the AI never loses access to up-to-date user state.
     # 2. BUILD PROMPT (Lego Architecture)
     # Fast path uses core-only system prompt (identity + psychology, ~300 tokens).
-    # Standard path uses full system prompt (zones, GCS rubric, tool discipline, ~2000 tokens).
+    # Standard path uses full system prompt (zones, GCS rules, tool discipline, ~2000 tokens).
     hr_zones_text, hr_zones_label, power_zones_text, pace_zones_text = build_zone_texts(
         config
     )

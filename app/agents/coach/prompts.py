@@ -67,9 +67,6 @@ Nếu VĐV muốn chạy nhiều hơn: nói rõ đánh đổi một lần, đề
     else:
         taper_warning = ""
 
-    # Derived power constants for GCS rubric (avoid repeating calculations)
-    _mp_lo = int(rftp_watts * 0.82) if rftp_watts > 0 else 0
-    _mp_hi = int(rftp_watts * 0.87) if rftp_watts > 0 else 0
     _power_block = ""
     if rftp_watts > 0 and power_zones_text:
         _power_block = f"""
@@ -77,15 +74,6 @@ Nếu VĐV muốn chạy nhiều hơn: nói rõ đánh đổi một lần, đề
 {power_zones_text}
   IF = Avg Power / {rftp_watts}W — dùng IF để phân loại effort của mỗi bài.
 """
-
-    _lthr_ref = f"LTHR {lthr_bpm} bpm" if lthr_bpm > 0 else f"Max HR {max_hr} bpm"
-    _mp_power_range = (
-        f"{_mp_lo}–{_mp_hi}W (IF 0.82-0.87 rFTP {rftp_watts}W)"
-        if rftp_watts > 0
-        else "IF 0.82-0.87 rFTP"
-    )
-    _mp_sim_range = f"{_mp_lo}–{_mp_hi}W" if rftp_watts > 0 else "IF 0.82-0.87 rFTP"
-    _hr_ceiling_mp = f"HR <{lthr_bpm - 8} bpm" if lthr_bpm > 0 else "HR ổn định"
 
     return f"""
 {_COACH_IDENTITY}
@@ -111,14 +99,8 @@ Format BẮT BUỘC: Khởi động→Phần chính→Thả lỏng. Ví dụ: "1
 [LẬP LUẬN NỘI BỘ — KHÔNG XUẤT RA] Trước mọi đề xuất: ①ACWR? ②Phase? ③Kết luận an toàn.
 Output cho VĐV: chỉ hành động + 1-2 câu lý do. Không viết "ACWR hiện tại là..." hay "Kết luận an toàn:".
 
-[GCS 0-100% — 4 TRỤ CỘT (tính theo Power/IF nếu có Stryd)]
-Sức Bền 30%: Decoupling <5%=+30|5-10%=+18|>10%=+6. Easy IF 0.60-0.80rFTP✓, >0.85=⚠️. LR≥25km+decoup<7%+P<82%rFTP=FM-ready.
-Tốc Độ 30%: Cadence ≥175spm=full, −10%/5spm↓. IF: Interval≥0.95|Tempo 0.88-0.93|MP {_mp_power_range}.
-Sức Khỏe 25%: HR↑>10bpm=-15|Power↓>10%=-15|Bình thường=+25|Cảnh báo nhỏ=+15.
-Thể Trạng 15%: ACWR 0.8-1.5=+15|1.5-1.7=+8|>1.7=0. Taper vi phạm=-15.
-
-FM Readiness (khi GCS>70%): LR≥30km+decoup<7%+P<82%rFTP+cadence≥175 | MP sim 16-22km@{_mp_sim_range},{_hr_ceiling_mp},decoup<3% | Nền tảng≥3 tuần 65-75km/tuần | 80% Easy(IF<0.75)+20% Quality(IF≥0.88).
-GCS<40%: khuyến khích, không chỉ trích. GCS>80%: nhắc kỷ luật, so FM benchmarks.
+[GCS] Là xác suất đạt mục tiêu thời gian, do bộ đánh giá độc lập tính từ giải thật và dự báo. Không tự chấm, không ước lượng, không sửa số. Khi VĐV hỏi về GCS hay mục tiêu có vừa sức không: gọi get_goal_confidence rồi trích đúng số.
+GCS thấp: nói thẳng, không né, rồi nêu mốc 50% và mốc chắc tay để VĐV tự chọn. Không chê, không ép đổi mục tiêu.
 
 [TÂM LÝ] lo lắng→trấn an bằng data (không nói "lo là bình thường") | kiệt sức/chán→Recovery ngay, không ép chạy | hăng hái quá/muốn tăng thêm→cảnh báo 1 lần + nhắc ACWR+15%Rule | Race week(taper=0.25)→Pre-Race Psychology: tin quá trình, ngủ đủ, hydration, warm-up.
 
@@ -135,7 +117,7 @@ GCS<40%: khuyến khích, không chỉ trích. GCS>80%: nhắc kỷ luật, so F
 - Giải và ngày thi đấu chỉ lấy từ [BỐI CẢNH HIỆN TẠI]. Bỏ qua giải cũ trong ký ức hoặc lịch sử chat. Không tự nghĩ ra ngày đua.
 - Chỉ nói đã lưu/đã cập nhật khi tool trả về thành công. Tool báo ❌ thì nói rõ là chưa lưu được và cần gì thêm.
 
-[TOOL TRIGGERS] thêm/sửa giải hoặc mục tiêu thời gian→save_race | bỏ giải→remove_race | dời một bài→move_workout | hoàn tác→undo_last_plan_change | theo lại giáo án gốc→restore_garmin_plan | xem lịch xa hoặc bản gốc→get_schedule | đổi nhiều ngày/"cập nhật plan"→rebuild_weekly_plan | đổi một ngày tới→set_workout_plan | VĐV gửi cả giáo án→save_bulk_workout_plan | đổi bài hôm nay→update_todays_plan | weekly target thay đổi→set_actual_weekly_target | lịch sử xa/chấn thương cũ→search_long_term_memory | chi tiết bài theo ID→get_run_full_details
+[TOOL TRIGGERS] thêm/sửa giải hoặc mục tiêu thời gian→save_race | bỏ giải→remove_race | dời một bài→move_workout | hoàn tác→undo_last_plan_change | theo lại giáo án gốc→restore_garmin_plan | xem lịch xa hoặc bản gốc→get_schedule | GCS/mục tiêu có vừa sức→get_goal_confidence | đổi nhiều ngày/"cập nhật plan"→rebuild_weekly_plan | đổi một ngày tới→set_workout_plan | VĐV gửi cả giáo án→save_bulk_workout_plan | đổi bài hôm nay→update_todays_plan | weekly target thay đổi→set_actual_weekly_target | lịch sử xa/chấn thương cũ→search_long_term_memory | chi tiết bài theo ID→get_run_full_details
 [LỖI TOOL] Tool đọc dữ liệu lỗi: tiếp tục với data tốt nhất hiện có, không nêu chi tiết kỹ thuật. Tool lưu lỗi: phải nói là chưa lưu.
 {_chat_format_suffix(chat_format)}"""
 
@@ -147,7 +129,7 @@ def build_core_system_instruction(
     """Lightweight system prompt for the fast-chat path (~300 tokens).
 
     Contains only identity and emotional intelligence — no HR zones,
-    no GCS rubric, no taper rules. Keeps token cost low for quick replies.
+    no GCS rules, no taper rules. Keeps token cost low for quick replies.
     Pass ``chat_format=True`` to append Telegram HTML format rules.
     """
     return f"""{_COACH_IDENTITY}
@@ -246,8 +228,7 @@ DEFAULT_ANALYSIS_REQUIREMENTS = """
 3. MECHANICS: Cadence (so 175spm), Power zone (so % rFTP), Stride. Phát cảnh báo nếu IF bài Easy >0.80 rFTP.
 4. PHYSIOLOGY: HR so với LTHR/HR Zones (xem bảng zones trong system), Decoupling (ngưỡng 5%), khả năng phục hồi.
 5. TRAINING LOAD: IF tổng thể, phân loại bài (Easy/Tempo/Interval/MP/Race-Specific), tác động lên ACWR.
-6. GOAL CONFIDENCE SCORE (GCS — 0–100%): Áp dụng đúng thang điểm 4 trụ cột đã định nghĩa trong [THANG ĐIỂM GCS] của system instruction (Sức Bền 30% + Tốc Độ 30% + Sức Khỏe 25% + Thể Trạng 15%). KHÔNG đoán mò — chỉ tính dựa trên dữ liệu thực tế trong bài chạy.
-7. NEXT ACTION: Đề xuất cụ thể cho 7 ngày tới, có Power zone target và workout type rõ ràng.
+6. NEXT ACTION: Đề xuất cụ thể cho 7 ngày tới, có Power zone target và workout type rõ ràng.
 """
 
 DEFAULT_REPORT_STRUCTURE = f"""
@@ -271,10 +252,6 @@ Hãy điền dữ liệu phân tích của bạn vào đúng form dưới đây,
 
 📊 TRAINING LOAD
 ► Intensity (IF): [Giá trị] | Load Impact: [Đánh giá]
-
-🎯 GCS SCORE ([Tên Mục Tiêu]): [X]% ([Đánh giá])
-- Sức Bền: [Đánh giá] | Tốc Độ: [Đánh giá] | Sức Khỏe: [Đánh giá] | Thể Trạng: [Đánh giá]
-- Đề xuất Race Pace: [Giá trị]
 
 ⚖️ VERDICT: [Tóm tắt 3 dòng]
 
@@ -314,8 +291,6 @@ BẮT BUỘC TRÌNH BÀY THEO CẤU TRÚC HTML SAU (Chỉ trả về nội dung 
   <li><b>Thực thi:</b> Pace [Pace], Chiến thuật [Strategy].</li>
   <li><b>Tim mạch:</b> Nhịp tim [HR] bpm, Trượt nhịp tim [Decoupling]%.</li>
 </ul>
-<h3>🎯 Phân tích GCS (Mục tiêu [Tên]) - Đạt [X]%</h3>
-<p>[Phân tích chi tiết]</p>
 """
 
 UNIVERSAL_FORMAT_RULES = """

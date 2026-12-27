@@ -12,7 +12,6 @@ class RunAnalysisResult(BaseModel):
     analysis_text: str = Field(
         description="Detailed run analysis following the required format."
     )
-    gcs_score: int = Field(description="Goal Confidence Score (0-100).")
 
 
 # ==========================================

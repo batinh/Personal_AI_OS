@@ -16,6 +16,7 @@ from app.agents.coach.agent import client as coach_client
 from app.core.gemini_utils import GeminiFailure, validate_coach_model
 from app.core.config import load_config, save_config, update_config
 from app.core.form_merge import merge_form
+from app.core.goal_store import get_goal_history
 from app.core.notification import send_html_email
 from app.core.races import select_target_race, upcoming_races
 from app.core.logging_conf import (
@@ -44,6 +45,7 @@ templates = Jinja2Templates(directory="templates")
 logger = get_module_logger("admin")
 
 
+_GOAL_HISTORY_DAYS = 90
 _SETTINGS_LABELS = {
     "system_instruction": "Tính cách coach",
     "user_profile": "Giới thiệu về bạn",
@@ -83,13 +85,18 @@ async def console_page(
     conn = get_db_connection()
     c = conn.cursor()
     c.execute(
-        """SELECT start_date, name, distance_km, trimp_score, gcs_score, avg_hr
+        """SELECT start_date, name, distance_km, trimp_score, avg_hr
            FROM run_activities WHERE user_id = ?
            ORDER BY start_date DESC LIMIT 20""",
         (str(chat_id),),
     )
-    activities = [dict(row) for row in c.fetchall()]
+    rows = c.fetchall()
     conn.close()
+    goal_history = get_goal_history(str(chat_id), days=_GOAL_HISTORY_DAYS)
+    activities = [
+        {**dict(row), "gcs_score": goal_history.get((row["start_date"] or "")[:10])}
+        for row in rows
+    ]
 
     # --- Memory tab ---
     memories = get_all_active_memories(chat_id)

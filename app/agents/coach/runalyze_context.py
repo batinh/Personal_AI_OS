@@ -93,19 +93,28 @@ def _format_duration(seconds: int) -> str:
     return f"{minutes}:{secs:02d}"
 
 
-def format_runalyze_prognosis(row: Optional[dict]) -> str:
-    """Race-time predictions (Runalyze model) for 5K/10K/HM/FM, or ''."""
+def read_prognosis_seconds(row: Optional[dict]) -> dict[str, float]:
+    """Predicted finish times by label (5K, 10K, HM, FM)."""
     prognosis = _raw_payload(row).get("prognosis") or {}
     if not prognosis.get("predictions_available"):
-        return ""
+        return {}
     by_distance = {
         round(d["distance"], 1): d.get("prognosis_seconds")
         for d in prognosis.get("distances", [])
     }
-    parts = [
-        f"{label} {_format_duration(by_distance[dist])}"
+    return {
+        label: by_distance[dist]
         for dist, label in _PROGNOSIS_LABELS.items()
         if by_distance.get(dist)
+    }
+
+
+def format_runalyze_prognosis(row: Optional[dict]) -> str:
+    """Race-time predictions (Runalyze model) for 5K/10K/HM/FM, or ''."""
+    prognosis = _raw_payload(row).get("prognosis") or {}
+    parts = [
+        f"{label} {_format_duration(seconds)}"
+        for label, seconds in read_prognosis_seconds(row).items()
     ]
     if not parts:
         return ""

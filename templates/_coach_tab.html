@@ -64,6 +64,11 @@
     </div>
 
     <div class="stat-card mb-3">
+      <div class="form-section-header"><i class="fas fa-bullseye me-2"></i>Khả năng đạt mục tiêu (GCS)</div>
+      <div id="goalAssessment" style="white-space: pre-line; overflow-wrap: anywhere;"></div>
+    </div>
+
+    <div class="stat-card mb-3">
       <div class="form-section-header"><i class="fas fa-calendar-alt me-2"></i>Lịch 14 ngày tới</div>
       <p class="coach-note">Lấy từ giáo án Garmin, cộng những gì bạn đã đổi với coach. Muốn đổi, nhắn coach trên Telegram, ví dụ "thứ Tư bận, dời sang thứ Năm".</p>
       <div id="planList"></div>
@@ -274,6 +279,7 @@
     const loadedProfile = state && state.profile;
     state = data;
     renderRaces();
+    $('goalAssessment').textContent = state.assessment;
     renderPlan();
     renderWatch();
     // Unsaved typing survives other actions; its baseline must stay what was loaded.

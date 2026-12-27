@@ -84,7 +84,7 @@ def _get_recent_runs(user_id: str, days: int = 7) -> list:
             since_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
             cursor.execute(
                 """
-                SELECT start_date as date, distance_km, workout_type_detected, gcs_score
+                SELECT start_date as date, distance_km, workout_type_detected
                 FROM run_activities
                 WHERE user_id = ? AND start_date >= ?
                 ORDER BY start_date DESC

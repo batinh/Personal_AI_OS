@@ -390,8 +390,8 @@
         <div class="row g-3">
           <div class="col-md-8">
             <div class="stat-card">
-              <div class="section-title">📈 TRIMP vs GCS Correlation</div>
-              <div class="section-sub">Training load (bars) vs goal confidence (line)</div>
+              <div class="section-title">📈 Tải tập và khả năng đạt mục tiêu</div>
+              <div class="section-sub">Cột: TRIMP từng buổi. Đường: GCS của ngày đó.</div>
               <div style="position:relative; height:280px;">
                 <canvas id="performanceChart"></canvas>
               </div>
@@ -399,12 +399,11 @@
           </div>
           <div class="col-md-4">
             <div class="stat-card h-100 d-flex flex-column justify-content-center align-items-center text-center">
-              <div class="section-title mb-1">🎯 Latest GCS</div>
-              <div class="section-sub">Goal Confidence Score</div>
+              <div class="section-title mb-1">🎯 GCS mới nhất</div>
+              <div class="section-sub">Xác suất đạt mục tiêu của giải chính</div>
               <div class="stat-value text-success" id="latestGcs" style="font-size:3.5rem;">--</div>
-              <span class="badge bg-success rounded-pill px-3 py-2 mt-1">CONFIDENCE</span>
               <div class="alert alert-light border small text-center w-100 mt-3 mb-0">
-                Keep GCS &gt; 80% inside ACWR sweet spot for peak race readiness.
+                Tính từ giải thật và dự báo, không do AI chấm. Xem căn cứ ở tab Huấn luyện.
               </div>
             </div>
           </div>

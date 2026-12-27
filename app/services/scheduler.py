@@ -18,6 +18,7 @@ from app.core.database import (
 from app.core.notification import send_telegram_msg
 from app.agents.coach.harvest import harvest_data, poll_new_runs
 from app.agents.coach.garmin_plan import sync_garmin_plan
+from app.agents.coach.goal_assessor import record_assessment, refresh_goal_evidence
 from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.utils import calculate_acwr, calculate_training_phase
 from app.core.plan_store import get_base_items
@@ -331,6 +332,8 @@ def task_garmin_sync():
         garmin = get_garmin_client()
         garmin.fetch_and_store_daily_metrics(user_id)
         sync_garmin_plan(user_id, garmin)
+        refresh_goal_evidence(user_id, garmin, get_runalyze_client())
+        record_assessment(load_config(), user_id)
     except Exception as e:
         logger.error("[SCHEDULER] task_garmin_sync failed: %s", e, exc_info=True)
 

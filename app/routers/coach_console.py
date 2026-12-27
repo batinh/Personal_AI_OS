@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from app.agents.coach.garmin_client import get_garmin_client, is_garmin_enabled
 from app.agents.coach.garmin_plan import sync_garmin_plan
 from app.agents.coach.garmin_topics import KEY_TYPES, format_recovery, zone_range
+from app.agents.coach.goal_assessor import assess_goal, format_assessment
 from app.agents.coach.setup_validators import validate_time
 from app.core import plan_store
 from app.core.admin_auth import verify_admin
@@ -143,6 +144,7 @@ def _build_state() -> dict:
             }
             for day in plan
         ],
+        "assessment": format_assessment(assess_goal(config, user_id)),
         "zones": [zone_range(floors, n) for n in range(1, 6)] if floors else [],
         "recovery": format_recovery(
             metrics, get_runalyze_daily_load(user_id, today.isoformat())

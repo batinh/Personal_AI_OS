@@ -151,7 +151,6 @@ def compute_daily_suggestion(
         1
         for r in recent_runs
         if r.get("workout_type_detected") in ("tempo", "interval")
-        or (r.get("gcs_score") or 0) >= 7
     )
 
     if readiness_score >= READINESS_THRESHOLDS["excellent"] and recent_quality == 0:

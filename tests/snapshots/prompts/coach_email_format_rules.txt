@@ -12,5 +12,3 @@ BẮT BUỘC TRÌNH BÀY THEO CẤU TRÚC HTML SAU (Chỉ trả về nội dung 
   <li><b>Thực thi:</b> Pace [Pace], Chiến thuật [Strategy].</li>
   <li><b>Tim mạch:</b> Nhịp tim [HR] bpm, Trượt nhịp tim [Decoupling]%.</li>
 </ul>
-<h3>🎯 Phân tích GCS (Mục tiêu [Tên]) - Đạt [X]%</h3>
-<p>[Phân tích chi tiết]</p>
