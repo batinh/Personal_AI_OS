@@ -21,6 +21,7 @@ Track bugs, features, and implementation changes. Reported by user or AI.
 
 | ID | Type | Title | Priority | Reporter | Date | Module |
 |----|------|-------|----------|----------|------|--------|
+| [ISS-036](#iss-036--gcs-does-not-measure-the-goal) | bug | GCS does not measure the goal | High | U+AI | 2026-12-27 | Coach, console |
 | [ISS-035](#iss-035--run-reports-state-a-wrong-distance-and-heart-rate) | bug | Run reports state a wrong distance and heart rate | High | AI | 2026-12-26 | Coach, Runalyze |
 | [ISS-034](#iss-034--console-and-chat-keep-separate-race-settings) | bug | Console and chat keep separate race settings | High | U+AI | 2026-12-26 | Console, coach |
 | [ISS-033](#iss-033--long-term-memory-broken-by-tokenizers-10) | bug | Long-term memory broken by tokenizers 1.0 | High | AI | 2026-12-26 | Dependencies, RAG memory |
@@ -656,3 +657,10 @@ Runalyze returns laps of any length, but the prompt listed them as "Km 1, Km 2" 
 The model counted laps and guessed the average: a 5.01 km run at 143 bpm was reported as 7.0 km at
 153 to 165 bpm. Stored data was correct. The prompt now starts with the activity totals and names laps
 as laps, and paces read as minutes and seconds.
+
+### ISS-036 — GCS does not measure the goal
+
+Gemini scored each run from cadence, heart rate drift and load. The goal time was not part of the rubric,
+so the score was 86% the day before a marathon finished 49 minutes slower than the goal. The daily
+suggestion also read the 0 to 100 score as 0 to 10 and treated every run as a hard session.
+See [the design](features/goal-confidence.md).
