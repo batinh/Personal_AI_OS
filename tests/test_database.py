@@ -93,13 +93,13 @@ class TestRunActivities(_TempDbMixin, unittest.TestCase):
         database.save_run_activity("u1", self._BASE_ACTIVITY)
         database.update_run_gcs_score("act1", "u1", 87)
         log = database.get_recent_runs_log("u1")
-        self.assertIn("GCS: 87%", log)
+        self.assertNotIn("GCS", log)
 
     def test_gcs_placeholder_created_before_harvest(self):
         # update_run_gcs_score should INSERT a placeholder row if activity not yet harvested
         database.update_run_gcs_score("orphan_act", "u1", 72)
         log = database.get_recent_runs_log("u1")
-        self.assertIn("GCS: 72%", log)
+        self.assertNotIn("GCS", log)
 
     def test_delete_run_activity(self):
         database.save_run_activity("u1", self._BASE_ACTIVITY)

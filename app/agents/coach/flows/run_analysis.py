@@ -15,6 +15,11 @@ from app.core.database import (
     get_run_metrics_from_db,
 )
 from app.core.plan_store import get_effective_days
+from app.agents.coach.goal_assessor import (
+    format_gcs_line,
+    place_gcs_line,
+    record_assessment,
+)
 from app.agents.coach.load_source import prefer_garmin_acwr
 from app.agents.coach.utils import (
     build_zone_texts,
@@ -62,6 +67,15 @@ def _describe_next_days(user_id: str, run_date: str) -> str:
         f"- {day['date']}: {day['workout_title']}. {day['description'] or ''}".rstrip()
         for day in days
     )
+
+
+def _assess_quietly(config: dict, user_id: str):
+    """A failed assessment must not cost the athlete the whole report."""
+    try:
+        return record_assessment(config, user_id)
+    except Exception as e:
+        logger.error("[GCS] Assessment failed: %s", e, exc_info=True)
+        return None
 
 
 def analyze_run_with_gemini(
@@ -221,9 +235,13 @@ def analyze_run_with_gemini(
             return None
         result = RunAnalysisResult.model_validate_json(response.text)
         analysis_text = result.analysis_text.strip()
-        if not analysis_text or not 0 <= result.gcs_score <= 100:
+        if not analysis_text:
             return None
-        update_run_gcs_score(activity_id, user_id_str, result.gcs_score)
+        assessment = _assess_quietly(config, user_id_str)
+        analysis_text = place_gcs_line(analysis_text, format_gcs_line(assessment))
+        update_run_gcs_score(
+            activity_id, user_id_str, assessment.gcs if assessment else None
+        )
 
         if chat_id:
             save_message(

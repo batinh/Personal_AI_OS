@@ -28,7 +28,12 @@ _CIRCUIT_COOLDOWN_HOURS = 6
 _DAILY_TOPIC_COUNT = 9
 # Everything the coach may call. Nothing here changes the athlete's Garmin account.
 _READ_METHODS = frozenset(
-    {"get_training_plans", "get_scheduled_workouts", "get_workout_by_id"}
+    {
+        "get_training_plans",
+        "get_scheduled_workouts",
+        "get_workout_by_id",
+        "get_race_predictions",
+    }
 )
 # Fields a worn watch fills every day; several empty days mean the payload changed.
 _EXPECTED_DAILY = ("sleep_score", "hrv_last_night", "training_status", "garmin_acwr")

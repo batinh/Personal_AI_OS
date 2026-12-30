@@ -33,8 +33,7 @@ Rule: never increase load during taper.
 
 Weekly volume increases must not exceed 15%.
 
-## GCS Rubric (Gemini scoring)
+## GCS (Goal Confidence Score)
 
-- **Motor**: cadence vs 175 spm
-- **Frame**: decoupling vs 5% threshold
-- **Fuel**: pace vs race target
+Probability of finishing the main race within the goal time. Calculated by code, never by the model.
+Method and backtest: [goal-confidence.md](../features/goal-confidence.md).

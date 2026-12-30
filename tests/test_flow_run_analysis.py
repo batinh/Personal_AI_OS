@@ -44,6 +44,8 @@ _PATCHES = [
     "app.agents.coach.flows.run_analysis.build_universal_run_analysis_prompt",
     "app.agents.coach.flows.run_analysis.debug_log_prompt",
     "app.agents.coach.flows.run_analysis.update_run_gcs_score",
+    "app.agents.coach.flows.run_analysis.record_assessment",
+    "app.agents.coach.flows.run_analysis.format_gcs_line",
     "app.agents.coach.flows.run_analysis.save_message",
     "app.agents.coach.flows.run_analysis.update_plan_status",
     "app.agents.coach.flows.run_analysis.send_message_with_retry",
@@ -70,11 +72,11 @@ class TestAnalyzeRunWithGemini(unittest.TestCase):
         mocks["get_plan_for_date"].return_value = today_plan
         mocks["build_universal_run_analysis_prompt"].return_value = "Full prompt"
         mocks["debug_log_prompt"].return_value = None
+        mocks["record_assessment"].return_value = MagicMock(gcs=gcs_score)
+        mocks["format_gcs_line"].return_value = ""
 
         response = MagicMock()
-        response.text = json.dumps(
-            {"analysis_text": analysis_text, "gcs_score": gcs_score}
-        )
+        response.text = json.dumps({"analysis_text": analysis_text})
         chat_session = MagicMock()
         mocks["client"].chats.create.return_value = chat_session
         mocks["send_message_with_retry"].return_value = response

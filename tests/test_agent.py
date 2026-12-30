@@ -793,7 +793,7 @@ class TestTieredSystemPrompt(unittest.TestCase):
         self.assertIn("Custom rule.", prompt)
         self.assertIn("TÂM LÝ VẬN ĐỘNG VIÊN", prompt)
 
-    def test_full_prompt_includes_gcs_rubric(self):
+    def test_full_prompt_forbids_scoring_gcs(self):
         from app.agents.coach.prompts import build_system_instruction
 
         prompt = build_system_instruction(
@@ -802,7 +802,7 @@ class TestTieredSystemPrompt(unittest.TestCase):
             max_hr=185,
             rest_hr=55,
         )
-        self.assertIn("GCS", prompt)
+        self.assertIn("Không tự chấm", prompt)
         self.assertIn("HR ZONES", prompt)
         self.assertIn("TOOL TRIGGERS", prompt)
 

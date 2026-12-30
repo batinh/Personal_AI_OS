@@ -92,7 +92,7 @@ def validate_coach_model(client, model: str):
     """Probe structured generation with an inert tool declaration."""
     response = client.models.generate_content(
         model=model,
-        contents="Trả về analysis_text là OK và gcs_score là 0. Không gọi công cụ.",
+        contents="Trả về analysis_text là OK. Không gọi công cụ.",
         config=types.GenerateContentConfig(
             response_schema=RunAnalysisResult,
             response_mime_type="application/json",

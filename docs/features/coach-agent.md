@@ -633,7 +633,7 @@ The system instruction is composed from 8 stackable layers, always assembled by 
 
 1. **Identity + Persona** — Coach Dyno core character (Vietnamese, empathetic, science-first)
 2. **Zone Tables** — HR/power/pace zones based on physiology config
-3. **GCS 4-Pillar Rubric** — 4-pillar scoring: Aerobic Base 30% + Speed Capacity 30% + Health/Injury Risk 25% + Freshness/Recovery 15% (omitted from fast path via `build_core_system_instruction()`)
+3. **GCS**: probability of reaching the goal time, calculated outside the model. See [goal-confidence.md](goal-confidence.md).
 4. **Training Rules** — tool discipline, taper volume constraints
 5. **Platform Formatters** — CHAT/STRAVA/EMAIL/UNIVERSAL output rules
 6. **Taper Enforcement** — `taper_factor` injected to cap AI volume recommendations
